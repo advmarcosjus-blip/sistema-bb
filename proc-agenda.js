@@ -103,11 +103,8 @@ window.concluirEvento = async (id, ok) => {
   const e=byId(S.eventos,id); const upd={concluido:ok, concluido_em: ok?new Date().toISOString():null};
   await q(sb.from('eventos').update(upd).eq('id',id)); Object.assign(e,upd); toast(ok?'Concluído.':'Reaberto.'); render();
 };
-function somarDiasUteis(iso, n){
-  let d=new Date(iso+'T12:00'), c=0;
-  while(c<n){ d.setDate(d.getDate()+1); const w=d.getDay(); if(w!==0&&w!==6) c++; }
-  return d.toISOString().slice(0,10);
-}
+// dias úteis forenses: pula fins de semana, feriados e o recesso de 20/12 a 20/01 (mesma regra das publicações)
+function somarDiasUteis(iso, n){ let d=iso; for(let i=0;i<n;i++) d=proxUtil(d); return d; }
 const LEMB_OPC=[[0,'Na hora'],[60,'1 hora antes'],[1440,'1 dia antes'],[4320,'3 dias antes'],[10080,'1 semana antes']];
 const b64u=s=>{ const p='='.repeat((4-s.length%4)%4), r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from(r,c=>c.charCodeAt(0)); };
 async function pushAtual(){ try{ if(!('serviceWorker' in navigator)||!('PushManager' in window)) return null; const r=await navigator.serviceWorker.ready; return await r.pushManager.getSubscription(); }catch(_){ return null; } }

@@ -34,7 +34,7 @@ const ehCriminal = (t: string) => /crim|penal|j[uú]ri|habeas|inqu[eé]rito|term
 const NUM_EXT: Record<string, number> = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, "três": 3, cinco: 5, dez: 10, quinze: 15, vinte: 20, trinta: 30, sessenta: 60, noventa: 90, quarenta: 40 };
 function extrairPrazo(texto: string) {
   const t = (texto || "").toLowerCase().replace(/\s+/g, " ");
-  let m = t.match(/prazo (?:comum |legal |sucessivo )?de (\d{1,3}|[a-zêç]+)\s*(?:\([^)]*\))?\s*dias/); if (!m) m = t.match(/(?:no|em) (?:o )?prazo de (\d{1,3}|[a-zêç]+)/); if (!m) m = t.match(/(\d{1,3})\s*\([a-zêç ]+\)\s*dias/);
+  let m = t.match(/prazo (?:comum |legal |sucessivo )?de (\d{1,3}|[a-zêç]+)\s*(?:\([^)]*\))?\s*dias/); if (!m) m = t.match(/(?:no|em) (?:o )?prazo de (\d{1,3}|[a-zêç]+)\s*(?:\([^)]*\))?\s*dias/); if (!m) m = t.match(/(\d{1,3})\s*\([a-zêç ]+\)\s*dias/);
   if (!m) return null; const v = /^\d+$/.test(m[1]) ? +m[1] : NUM_EXT[m[1]]; return v && v <= 120 ? v : null;
 }
 // ===== FIM DA REGRA DE PRAZOS =====
@@ -87,11 +87,13 @@ async function buscarDono(dono: string, op: { de?: string | null; ate?: string |
       try { j = await djen(o.f, ini, fimB, pagina); } catch (e) { erros.push(`${o.rot}: ${(e as Error).message}`); break; }
       total = j.count || 0; const itens = j.items || [];
       const ids = itens.map((it: any) => it.id);
-      const { data: ja } = ids.length ? await admin.from("publicacoes").select("djen_id").eq("user_id", dono).in("djen_id", ids) : { data: [] };
+      const { data: ja } = ids.length ? await admin.from("publicacoes").select("djen_id,origem").eq("user_id", dono).in("djen_id", ids) : { data: [] };
       const jaSet = new Set((ja || []).map((x: any) => Number(x.djen_id)));
+      // já gravada como de cliente/processo monitorado ou de outro advogado, mas é do escritório: passa para "minhas"
+      const promover = new Set(o.meu ? (ja || []).filter((x: any) => x.origem && x.origem !== "minha").map((x: any) => Number(x.djen_id)) : []);
       const lote: any[] = [], msgs: [number, string][] = [];
       for (const it of itens) {
-        if (jaSet.has(Number(it.id))) continue;
+        if (jaSet.has(Number(it.id)) && !promover.has(Number(it.id))) continue;
         const num = it.numeroprocessocommascara || it.numero_processo;
         const proc = procPorNum(num);
         const sig = !!proc?.segredo || /segredo de justi[çc]a|sigilos/i.test(it.texto || "");
@@ -100,6 +102,12 @@ async function buscarDono(dono: string, op: { de?: string | null; ate?: string |
         const fim = pz ? calcPrazo(it.data_disponibilizacao, pz, corr).fim : null;
         const cli = proc ? nomeCli(proc.cliente_id) : "";
         const pub = { user_id: dono, djen_id: it.id, data_disp: it.data_disponibilizacao, tribunal: it.siglaTribunal, orgao: it.nomeOrgao, tipo_comunicacao: it.tipoComunicacao, tipo_documento: it.tipoDocumento, classe: it.nomeClasse, numero: num, processo_id: proc?.id || null, texto: it.texto, link: it.link, destinatarios: it.destinatarios || null, oab: o.rot, prazo_dias: pz, prazo_presumido: !pz, prazo_corridos: corr, status: "nova", data_fim: fim, origem: o.meu ? "minha" : "outro" };
+        if (promover.has(Number(it.id))) {
+          const { origem: _o, ...upd } = pub as any; delete upd.user_id; delete upd.djen_id;
+          const { error } = await admin.from("publicacoes").update({ ...upd, origem: "minha", status: "nova" }).eq("user_id", dono).eq("djen_id", it.id);
+          if (error) erros.push(error.message); else { const q = pz ? `prazo de ${pz} dias ${corr ? "corridos" : "úteis"}, vence ${br(fim!)} (a confirmar)` : "prazo não identificado"; novos++; resumo.push(`${cli || num} · ${q}`); }
+          continue;
+        }
         lote.push(pub);
         const quando = pz ? `prazo de ${pz} dias ${corr ? "corridos" : "úteis"}, vence ${br(fim!)} (a confirmar)` : "prazo não identificado";
         msgs.push([Number(it.id), o.meu ? `${cli || num} · ${quando}` : `${o.rot} · ${num} · ${quando}`]);
@@ -171,11 +179,19 @@ Deno.serve(async (req) => {
       const r = await buscarDono(dono, { de: body.de || null, ate: body.ate || null, escopo: body.escopo || null });
       return json({ novos: r.novos + r.novosOut + r.novosCli, erros: r.erros, periodo: r.periodo });
     }
+    // ---------- rotina diária (pg_cron)
+    // Proteção: com a variável CRON_CHAVE definida nas funções, só roda quem mandar a mesma chave.
+    // Sem ela, roda no máximo uma vez a cada 6 horas por escritório. Em nenhum caso devolve dados.
+    const chaveCron = Deno.env.get("CRON_CHAVE");
+    if (chaveCron && body.chave !== chaveCron && req.headers.get("x-cron-chave") !== chaveCron) return json({ erro: "Não autorizado." }, 401);
     // escritórios: quem já buscou publicações ou configurou OABs
     const { data: ps } = await admin.from("preferencias").select("user_id").in("chave", ["djen_ultima_busca", "oabs_djen"]);
     const donos = [...new Set((ps || []).map((p) => p.user_id))];
     const res = [];
     for (const d of donos) {
+      const { data: ult } = await admin.from("preferencias").select("valor").eq("user_id", d).eq("chave", "djen_cron_ultimo").maybeSingle();
+      if (ult?.valor && Date.now() - new Date(String(ult.valor)).getTime() < 6 * 3600e3) continue;
+      await admin.from("preferencias").upsert({ user_id: d, chave: "djen_cron_ultimo", valor: new Date().toISOString(), updated_at: new Date().toISOString() });
       const r = await buscarDono(d); res.push(r);
       if (r.novosCli) {
         const anon = Deno.env.get("SUPABASE_ANON_KEY")!; const grave = r.alertas.some((x: string) => /EDITAL|SEM ADVOGADO/.test(x));
@@ -195,7 +211,7 @@ Deno.serve(async (req) => {
           body: JSON.stringify({ acao: "aviso", chave: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"), user_id: d, titulo, linhas }) }).catch(() => {});
       }
     }
-    return json({ resultado: res });
+    return json({ ok: true, escritorios: res.length, novas: res.reduce((a, r) => a + r.novos + r.novosOut + r.novosCli, 0) });
   } catch (e) {
     return json({ erro: String((e as Error)?.message || e) }, 500);
   }

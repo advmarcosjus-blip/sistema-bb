@@ -237,7 +237,9 @@ async function estenderRecorrentes(){
     }
   }
   if(!rows.length) return;
-  try{ const ins=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=ins.concat(S.lanc); for(const d of ins) await sincReembolso(d); }catch(e){ console.warn('recorrentes',e); }
+  try{ const r=await sb.from('lancamentos').insert(rows).select();
+    if(r.error){ if(r.error.code==='23505'){ S.lanc=await carregarLanc(); render(); } else console.warn('recorrentes',r.error.message); return; } // outro aparelho já criou os meses
+    const ins=r.data; S.lanc=ins.concat(S.lanc); for(const d of ins) await sincReembolso(d); }catch(e){ console.warn('recorrentes',e); }
 }
 window.encerrarRecorrencia = id => {
   const l=byId(S.lanc,id); if(!l?.grupo_id) return;

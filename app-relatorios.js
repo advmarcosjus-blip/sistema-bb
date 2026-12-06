@@ -756,6 +756,7 @@ window.formConta = id => {
     const cart=$('#ctTipo').value==='cartao';
     const row={escopo:S.escopo,nome:$('#ctNome').value.trim(),tipo:$('#ctTipo').value,saldo_inicial:Number($('#ctSaldo').value)||0,limite:cart&&$('#ctLim').value?Number($('#ctLim').value):null,dia_fechamento:cart&&$('#ctFech').value?Number($('#ctFech').value):null,dia_vencimento:cart&&$('#ctVenc').value?Number($('#ctVenc').value):null,ativo:$('#ctAtivo').checked};
     if(!row.nome){toast('Informe o nome.');return;}
+    if(cart && (!row.dia_fechamento || !row.dia_vencimento)){ toast('Informe o dia de fechamento e o dia de vencimento do cartão: sem eles as faturas saem com vencimento errado.'); return; }
     if(id){ await q(sb.from('contas').update(row).eq('id',id)); Object.assign(c,row);} else { const d=await q(sb.from('contas').insert(row).select()); S.contas.push(...d);} fecharModal(); render();
   };
   if(id) $('#ctDel').onclick=()=>confirmar('Excluir esta conta? Os lançamentos ficam sem conta vinculada. Se só não usa mais, prefira desmarcar "Conta ativa".',async()=>{ await q(sb.from('contas').delete().eq('id',id)); S.contas=S.contas.filter(x=>x.id!==id); S.lanc.forEach(l=>{ if(l.conta_id===id)l.conta_id=null; if(l.conta_destino_id===id)l.conta_destino_id=null; }); render(); });

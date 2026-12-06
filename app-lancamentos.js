@@ -241,6 +241,11 @@ async function sincReembolso(d){
   else { const ins=await q(sb.from('lancamentos').insert({...row,pago:false}).select()); S.lanc=ins.concat(S.lanc); }
 }
 async function excluir(ids){
+  const bols=S.lanc.filter(l=>ids.includes(l.id) && bolAtivo(l) && !l.pago);
+  if(bols.length && !excluir._ok){
+    return confirmar(`${bols.length} parcela(s) têm boleto emitido na Efí. O boleto será cancelado antes de excluir, para o cliente não pagar um boleto sem lançamento. Continuar?`, async()=>{
+      for(const l of bols){ try{ await efiChamar('cancelar', l.id); }catch(e){ toast('Não consegui cancelar o boleto de '+l.descricao+': '+e.message+'. Nada foi excluído.'); return; } }
+      excluir._ok=true; try{ await excluir(ids); } finally { excluir._ok=false; } }, 'Cancelar boleto e excluir'); }
   // receitas de reembolso ainda em aberto das custas excluídas saem junto
   const dep=S.lanc.filter(x=>x.reembolso_de && ids.includes(x.reembolso_de) && !x.pago).map(x=>x.id); ids=ids.concat(dep); await q(sb.from('lancamentos').delete().in('id',ids)); S.lanc=S.lanc.filter(l=>!ids.includes(l.id)); fecharModal(); toast('Excluído.'); render(); }
 
