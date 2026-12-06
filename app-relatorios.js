@@ -156,50 +156,158 @@ window.aportar = id => {
 
 /* ---------- HONORÁRIOS ---------- */
 const NAT = {contratual:'Contratual',exito:'Êxito',sucumbencia:'Sucumbência',consulta:'Consulta'};
+const PRESETS_PER = [['mes','Mês selecionado'],['mesant','Mês anterior'],['tri','Trimestre'],['sem','Semestre'],['ano','Ano'],['12m','Últimos 12 meses'],['tudo','Todo o período'],['pers','Personalizado']];
+const HF_PADRAO = { preset:'mes', de:'', ate:'', regime:'vencimento', sit:'', nat:'', clis:[], procs:[], forma:'', vmin:'', vmax:'', busca:'', ordem:'data' };
+const HF = JSON.parse(JSON.stringify(HF_PADRAO));
+const optsClis = () => S.clientes.map(c=>[c.id,nomeCliExib(c)]).sort((a,b)=>a[1].localeCompare(b[1],'pt-BR')).concat([['∅','Sem cliente']]);
+const optsProcs = () => S.processos.map(p=>[p.id,(p.numero||'sem número')+' · '+nomeCli(p.cliente_id)]).sort((a,b)=>a[1].localeCompare(b[1])).concat([['∅','Sem processo']]);
+const selF = (F,ctx,k,opts,vazio) => `<select onchange="relSet('${k}',this.value,'${ctx}')">${vazio?`<option value="">${vazio}</option>`:''}${opts.map(([v,t])=>`<option value="${v}" ${F[k]===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
+const textoBusca = l => (l.descricao+' '+textoPuro(l.obs)+' '+nomeCli(l.cliente_id)+' '+nomeFav(l.favorecido_id)+' '+(byId(S.processos,l.processo_id)?.numero||'')).toLowerCase();
+const nFiltrosDe = (F,P,lista,multi) => { let n=0; lista.forEach(k=>{ if(F[k]!==P[k]) n++; }); multi.forEach(k=>{ if(F[k].length) n++; }); return n; };
+window.filtrosLimpar = ctx => { const P = ctx==='hon'?HF_PADRAO:CUF_PADRAO; Object.assign(FILTROS[ctx], JSON.parse(JSON.stringify(P))); render(); };
+// filtros que não dependem de data nem de situação (os quadros do topo usam só estes)
+function honBase(){
+  const b=HF.busca.trim().toLowerCase();
+  return lancE().filter(l=>l.tipo==='receita' && l.natureza_honorario).filter(l=>
+    (!HF.nat || l.natureza_honorario===HF.nat) && (!HF.clis.length || HF.clis.includes(l.cliente_id||'∅')) && (!HF.procs.length || HF.procs.includes(l.processo_id||'∅'))
+    && (!HF.forma || (HF.forma==='∅' ? !l.forma_pagamento : l.forma_pagamento===HF.forma))
+    && (HF.vmin==='' || Number(l.valor)>=Number(HF.vmin)) && (HF.vmax==='' || Number(l.valor)<=Number(HF.vmax)) && (!b || textoBusca(l).includes(b)));
+}
+const honRef = l => HF.regime==='caixa' ? (l.pago?(l.data_pagamento||l.data):null) : HF.regime==='competencia' ? l.data : (l.vencimento||l.data);
+function honLista(){
+  const [de,ate]=periodoPreset(HF.preset, HF); HF.de=de; HF.ate=ate;
+  let L=honBase().filter(l=>{ const d=honRef(l); return d && d>=de && d<=ate; });
+  if(HF.sit==='aberto') L=L.filter(l=>!l.pago); else if(HF.sit==='vencido') L=L.filter(l=>!l.pago && (l.vencimento||l.data)<hoje()); else if(HF.sit==='pago') L=L.filter(l=>l.pago);
+  const o=HF.ordem;
+  return L.sort((a,b)=> o==='valor' ? Number(b.valor)-Number(a.valor) : o==='cliente' ? nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id),'pt-BR') : o==='data_desc' ? (honRef(b)||'').localeCompare(honRef(a)||'') : (honRef(a)||'').localeCompare(honRef(b)||''));
+}
 VIEWS.honorarios = () => {
-  const H = lancE().filter(l=>l.tipo==='receita' && l.natureza_honorario);
-  const doMes = H.filter(l=>ym(l.data)===S.mes);
+  const H = honBase(), L = honLista(), de=HF.de, ate=HF.ate, noPer=d=>d && d>=de && d<=ate;
   const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
-  const recebMes = H.filter(l=>l.pago && ym(l.data_pagamento||l.data)===S.mes);
+  const receb = H.filter(l=>l.pago && noPer(l.data_pagamento||l.data)), prev = H.filter(l=>noPer(l.vencimento||l.data));
   const aberto = H.filter(l=>!l.pago), venc = aberto.filter(l=>(l.vencimento||l.data)<hoje());
-  // inadimplência por cliente
-  const porCli={}; venc.forEach(l=>{ const k=l.cliente_id||'—'; porCli[k]=porCli[k]||{v:0,n:0,mais:l.vencimento||l.data}; porCli[k].v+=Number(l.valor); porCli[k].n++; if((l.vencimento||l.data)<porCli[k].mais) porCli[k].mais=l.vencimento||l.data; });
-  const porNat = Object.keys(NAT).map(k=>[NAT[k], sum(recebMes.filter(l=>l.natureza_honorario===k))]);
-  $('#view').innerHTML = `
-  <div class="filters"><button class="btn pri" onclick="formLanc(null,{tipo:'receita',natureza_honorario:'contratual'})">+ Novo honorário</button></div>
+  // sucumbência é paga pela parte contrária: fica fora de "clientes em atraso" e ganha quadro próprio
+  const ehSuc = l => l.natureza_honorario==='sucumbencia';
+  const vencCli = venc.filter(l=>!ehSuc(l)), sucAb = aberto.filter(ehSuc).sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data));
+  const porCli={}; vencCli.forEach(l=>{ const k=l.cliente_id||'—'; porCli[k]=porCli[k]||{v:0,n:0,mais:l.vencimento||l.data}; porCli[k].v+=Number(l.valor); porCli[k].n++; if((l.vencimento||l.data)<porCli[k].mais) porCli[k].mais=l.vencimento||l.data; });
+  const porNat = Object.keys(NAT).map(k=>[NAT[k], sum(receb.filter(l=>l.natureza_honorario===k))]);
+  const perTxt = HF.preset==='tudo' ? 'todo o período' : `${fdata(de)} a ${fdata(ate)}`;
+  const formas = [...new Set(lancE().filter(l=>l.tipo==='receita'&&l.natureza_honorario&&l.forma_pagamento).map(l=>l.forma_pagamento))].sort().map(f=>[f,f]).concat([['∅','Sem forma informada']]);
+  const seg = (v,t) => `<button class="${HF.sit===v?'on':''}" onclick="relSet('sit','${v}','hon')">${t}</button>`;
+  const filtros = caixaFiltros('hon', `<div class="card no-print" style="margin-bottom:14px">
+    <div class="filters" style="margin-bottom:8px">
+      ${selF(HF,'hon','preset',PRESETS_PER)}
+      <input type="date" value="${HF.preset==='tudo'?'':de}" onchange="relSet('de',this.value,'hon')" title="De"> <span class="muted">a</span> <input type="date" value="${HF.preset==='tudo'?'':ate}" onchange="relSet('ate',this.value,'hon')" title="Até">
+      ${selF(HF,'hon','regime',[['vencimento','Pelo vencimento'],['caixa','Pelo recebimento'],['competencia','Pela data (competência)']])}
+      ${selF(HF,'hon','nat',Object.entries(NAT).map(([v,t])=>[v,'Honorário '+t.toLowerCase()]),'Todas as naturezas')}
+      ${selF(HF,'hon','forma',formas,'Qualquer forma de pagamento')}
+    </div>
+    <div class="filters" style="margin-bottom:8px">
+      ${multiSel('clis','Clientes',optsClis(),'hon')}
+      ${multiSel('procs','Processos',optsProcs(),'hon')}
+      <span class="muted">Valor de</span><input type="number" step="0.01" min="0" data-fid="vmin-hon" value="${HF.vmin}" placeholder="mín." style="width:95px" onchange="relSet('vmin',this.value,'hon')"><span class="muted">a</span><input type="number" step="0.01" min="0" data-fid="vmax-hon" value="${HF.vmax}" placeholder="máx." style="width:95px" onchange="relSet('vmax',this.value,'hon')">
+    </div>
+    <div class="filters" style="margin-bottom:0">
+      <span class="muted">Ordenar</span>${selF(HF,'hon','ordem',[['data','Mais antigos primeiro'],['data_desc','Mais recentes primeiro'],['valor','Maior valor'],['cliente','Cliente (A-Z)']])}
+      <span class="grow"></span>
+      <button class="btn" onclick="filtrosLimpar('hon')">Limpar filtros</button>
+      <button class="btn" onclick="exportarHon()">Exportar Excel</button>
+      <button class="btn" onclick="window.print()">PDF / imprimir</button>
+    </div></div>`, nFiltrosDe(HF,HF_PADRAO,['preset','regime','nat','forma','vmin','vmax','busca'],['clis','procs']));
+  $('#view').innerHTML = filtros + `
+  <div class="filters">
+    <div class="seg">${seg('','Todos')}${seg('aberto','Em aberto')}${seg('vencido','Vencidos')}${seg('pago','Recebidos')}</div>
+    <input data-fid="busca-hon" placeholder="Buscar cliente, descrição, nº do processo..." style="min-width:280px" value="${esc(HF.busca)}" oninput="FILTROS.hon.busca=this.value;relAtualizar('hon')">
+    <span class="grow"></span><button class="btn pri no-print" onclick="formLanc(null,{tipo:'receita',natureza_honorario:'contratual'})">+ Novo honorário</button>
+  </div>
   <div class="grid g4">
-    <div class="card kpi"><div class="lbl">Recebido no mês</div><div class="val pos">${brl(sum(recebMes))}</div></div>
-    <div class="card kpi"><div class="lbl">Previsto no mês</div><div class="val">${brl(sum(doMes))}</div></div>
-    <div class="card kpi"><div class="lbl">Carteira a receber</div><div class="val">${brl(sum(aberto))}</div><div class="sub">${aberto.length} parcela(s)</div></div>
-    <div class="card kpi"><div class="lbl">Em atraso</div><div class="val ${venc.length?'neg':''}">${brl(sum(venc))}</div><div class="sub">${Object.keys(porCli).length} cliente(s)</div></div>
+    <div class="card kpi"><div class="lbl">Recebido no período</div><div class="val pos">${brl(sum(receb))}</div><div class="sub">${perTxt}</div></div>
+    <div class="card kpi"><div class="lbl">Previsto no período</div><div class="val">${brl(sum(prev))}</div><div class="sub">pelo vencimento</div></div>
+    <div class="card kpi"><div class="lbl">Carteira a receber</div><div class="val">${brl(sum(aberto))}</div><div class="sub">${aberto.length} parcela(s)${sucAb.length?` · ${brl(sum(sucAb))} de sucumbência`:''}</div></div>
+    <div class="card kpi"><div class="lbl">Em atraso (clientes)</div><div class="val ${vencCli.length?'neg':''}">${brl(sum(vencCli))}</div><div class="sub">${Object.keys(porCli).length} cliente(s)${venc.length>vencCli.length?` · + ${brl(sum(venc)-sum(vencCli))} de sucumbência vencida`:''}</div></div>
   </div>
   <div class="grid g2" style="margin-top:14px">
-    <div class="card"><h3>Recebido no mês por natureza</h3>${porNat.map(([n,v])=>`<div class="list-item"><span class="grow">${n}</span><b>${brl(v)}</b></div>`).join('')}</div>
-    <div class="card"><h3>Clientes em atraso</h3>${Object.entries(porCli).sort((a,b)=>b[1].v-a[1].v).map(([id,o])=>`<div class="list-item"><span class="grow">${esc(id==='—'?'Sem cliente':nomeCli(id))}<br><span class="muted">${o.n} parcela(s) · desde ${fdata(o.mais)}</span></span><b class="neg">${brl(o.v)}</b></div>`).join('')||'<div class="empty">Ninguém em atraso.</div>'}</div>
+    <div class="card"><h3>Recebido no período por natureza</h3>${porNat.map(([n,v])=>`<div class="list-item"><span class="grow" style="flex:1">${n}</span><b>${brl(v)}</b></div>`).join('')}</div>
+    <div class="card"><h3>Clientes em atraso</h3>${Object.entries(porCli).sort((a,b)=>b[1].v-a[1].v).map(([id,o])=>`<div class="list-item"><span class="grow" style="flex:1">${esc(id==='—'?'Sem cliente':nomeCli(id))}<br><span class="muted">${o.n} parcela(s) · desde ${fdata(o.mais)}</span></span><b class="neg">${brl(o.v)}</b></div>`).join('')||'<div class="empty">Nenhum cliente em atraso.</div>'}<p class="muted" style="font-size:12px;margin:8px 0 0">Sem sucumbência: ela é paga pela parte contrária e aparece no quadro abaixo.</p></div>
   </div>
-  <div class="card" style="margin-top:14px;padding:0"><div style="padding:16px 18px 0"><h3>Honorários com vencimento ou data neste mês</h3></div><div class="tbl-wrap">${tabelaHon(H.filter(l=>ym(l.vencimento||l.data)===S.mes))}</div></div>`;
+  ${sucAb.length?`<div class="card" style="margin-top:14px;border-left:4px solid #7a5cc2"><h3>Sucumbência a receber · ${brl(sum(sucAb))} <span class="muted" style="font-weight:400;font-size:13px">paga pela parte contrária, não pelo cliente</span></h3>
+    ${sucAb.map(l=>{ const p=byId(S.processos,l.processo_id), v=(l.vencimento||l.data)<hoje();
+      return `<div class="list-item"><span style="flex:1"><b>${esc(p?.parte_contraria||'Parte contrária não informada no processo')}</b> <span class="pill suc">Sucumbência</span><br><span class="muted">${p?'Processo '+esc(p.numero||'sem número')+' · ':''}cliente: ${esc(nomeCli(l.cliente_id)||'—')} · vencimento ${fdata(l.vencimento||l.data)}</span></span><b class="${v?'neg':''}">${brl(l.valor)}</b>${v?'<span class="pill late">Vencida</span>':''}<button class="btn sm no-print" onclick="formLanc('${l.id}')">Editar</button></div>`; }).join('')}</div>`:''}
+  <div class="card" style="margin-top:14px;padding:0"><div style="padding:16px 18px 0"><h3>Honorários · ${perTxt} <span class="muted" style="font-weight:400;font-size:13px">(${{vencimento:'pelo vencimento',caixa:'pelo recebimento',competencia:'pela data'}[HF.regime]})</span></h3></div><div class="tbl-wrap">${tabelaHon(L)}</div></div>`;
 };
 function tabelaHon(L){
-  if(!L.length) return '<div class="empty">Nenhum honorário neste mês.</div>';
-  L.sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data));
-  return `<table><thead><tr><th>Vencimento</th><th>Cliente</th><th>Processo</th><th>Natureza</th><th>Descrição</th><th>Situação</th><th class="num">Valor</th><th></th></tr></thead><tbody>${L.map(l=>{const st=statusL(l); const p=byId(S.processos,l.processo_id);
-    return `<tr><td>${fdata(l.vencimento||l.data)}</td><td>${esc(nomeCli(l.cliente_id))}</td><td>${esc(p?.numero||'')}</td><td>${NAT[l.natureza_honorario]}</td><td>${esc(l.descricao)}${sufParc(l)}</td><td><span class="pill ${st.cls}">${st.t}</span></td><td class="num">${brl(l.valor)}</td><td class="num">${btnBoleto(l)} ${!l.pago&&!ehCompraCartao(l)?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;}).join('')}</tbody></table>`;
+  if(!L.length) return '<div class="empty">Nada encontrado com esses filtros.</div>';
+  return `<table><thead><tr><th>Vencimento</th><th>Recebido em</th><th>Cliente</th><th>Processo</th><th>Natureza</th><th>Descrição</th><th>Situação</th><th class="num">Valor</th><th class="no-print"></th></tr></thead><tbody>${L.map(l=>{const st=statusL(l); const p=byId(S.processos,l.processo_id);
+    return `<tr><td>${fdata(l.vencimento||l.data)}</td><td>${l.pago?fdata(l.data_pagamento||l.data):''}</td><td>${esc(nomeCli(l.cliente_id))}${l.natureza_honorario==='sucumbencia'?`<br><span class="muted" style="font-size:12px">paga: ${esc(p?.parte_contraria||'parte contrária')}</span>`:''}</td><td>${esc(p?.numero||'')}</td><td>${l.natureza_honorario==='sucumbencia'?'<span class="pill suc">Sucumbência</span>':NAT[l.natureza_honorario]||''}</td><td>${esc(l.descricao)}${sufParc(l)}</td><td><span class="pill ${st.cls}">${st.t}</span></td><td class="num">${brl(l.valor)}</td><td class="num no-print" style="white-space:nowrap">${btnBoleto(l)} ${!l.pago&&!ehCompraCartao(l)?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;}).join('')}
+    <tr><td colspan="7"><b>Total (${L.length})</b></td><td class="num"><b>${brl(L.reduce((s,l)=>s+Number(l.valor),0))}</b></td><td class="no-print"></td></tr></tbody></table>`;
 }
+window.exportarHon = () => {
+  const L=honLista(), wb=XLSX.utils.book_new();
+  const rows=L.map(l=>({Vencimento:fdata(l.vencimento||l.data),'Recebido em':l.pago?fdata(l.data_pagamento||l.data):'',Cliente:nomeCliPuro(l.cliente_id),'Quem paga':l.natureza_honorario==='sucumbencia'?(byId(S.processos,l.processo_id)?.parte_contraria||'Parte contrária'):'Cliente',Processo:byId(S.processos,l.processo_id)?.numero||'',Natureza:NAT[l.natureza_honorario]||'',Descrição:l.descricao+(l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:''),'Forma de pagamento':l.forma_pagamento||'',Situação:statusL(l).t,Valor:Number(l.valor)}));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Honorários');
+  XLSX.writeFile(wb, `honorarios_${HF.de}_a_${HF.ate}.xlsx`);
+};
 
 /* ---------- CUSTAS ---------- */
+const CUF_PADRAO = { preset:'tudo', de:'', ate:'', sit:'abertas', clis:[], procs:[], vmin:'', vmax:'', busca:'', ordem:'data' };
+const CUF = JSON.parse(JSON.stringify(CUF_PADRAO));
+function custasBase(){
+  const b=CUF.busca.trim().toLowerCase();
+  return lancE().filter(l=>l.tipo==='despesa' && l.reembolsavel).filter(l=>
+    (!CUF.clis.length || CUF.clis.includes(l.cliente_id||'∅')) && (!CUF.procs.length || CUF.procs.includes(l.processo_id||'∅'))
+    && (CUF.vmin==='' || Number(l.valor)>=Number(CUF.vmin)) && (CUF.vmax==='' || Number(l.valor)<=Number(CUF.vmax)) && (!b || textoBusca(l).includes(b)));
+}
+function custasLista(){
+  const [de,ate]=periodoPreset(CUF.preset, CUF); CUF.de=de; CUF.ate=ate;
+  let L=custasBase().filter(l=>l.data>=de && l.data<=ate);
+  if(CUF.sit==='abertas') L=L.filter(l=>!l.reembolsado); else if(CUF.sit==='reemb') L=L.filter(l=>l.reembolsado);
+  const o=CUF.ordem; return L.sort((a,b)=> o==='valor' ? Number(b.valor)-Number(a.valor) : o==='data_desc' ? b.data.localeCompare(a.data) : a.data.localeCompare(b.data));
+}
 VIEWS.custas = () => {
-  const C = lancE().filter(l=>l.tipo==='despesa' && l.reembolsavel);
-  const abertas = C.filter(l=>!l.reembolsado);
-  const porCli={}; abertas.forEach(l=>{ const k=l.cliente_id||'—'; (porCli[k]=porCli[k]||[]).push(l); });
-  const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
-  $('#view').innerHTML = `
-  <div class="filters"><button class="btn pri" onclick="formLanc(null,{tipo:'despesa',reembolsavel:true})">+ Nova custa adiantada</button></div>
-  <div class="grid g3" style="margin-bottom:14px"><div class="card kpi"><div class="lbl">A reembolsar pelos clientes</div><div class="val">${brl(sum(abertas))}</div><div class="sub">${abertas.length} lançamento(s)</div></div></div>
-  ${Object.entries(porCli).map(([id,arr])=>`<div class="card" style="margin-bottom:14px"><div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0">${esc(id==='—'?'Sem cliente':nomeCli(id))} · ${brl(sum(arr))}</h3><button class="btn sm pri" onclick="reembolsar('${id}')">Registrar reembolso de tudo</button></div>
-    <table><tbody>${arr.map(l=>`<tr><td>${fdata(l.data)}</td><td>${esc(l.descricao)}</td><td class="num">${brl(l.valor)}</td><td class="num"><button class="btn sm" onclick="reembolsar(null,'${l.id}')">Reembolsado</button></td></tr>`).join('')}</tbody></table></div>`).join('') || '<div class="card empty">Nenhuma custa pendente de reembolso.</div>'}`;
+  const B=custasBase(), L=custasLista(), sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
+  const abertas=B.filter(l=>!l.reembolsado), noPer=L.filter(l=>l.reembolsado);
+  const porCli={}; L.forEach(l=>{ const k=l.cliente_id||'—'; (porCli[k]=porCli[k]||[]).push(l); });
+  const grupos=Object.entries(porCli).sort((a,b)=>sum(b[1])-sum(a[1]));
+  const perTxt = CUF.preset==='tudo' ? 'todo o período' : `${fdata(CUF.de)} a ${fdata(CUF.ate)}`;
+  const seg = (v,t) => `<button class="${CUF.sit===v?'on':''}" onclick="relSet('sit','${v}','custas')">${t}</button>`;
+  const filtros = caixaFiltros('custas', `<div class="card no-print" style="margin-bottom:14px">
+    <div class="filters" style="margin-bottom:8px">
+      ${selF(CUF,'custas','preset',PRESETS_PER)}
+      <input type="date" value="${CUF.preset==='tudo'?'':CUF.de}" onchange="relSet('de',this.value,'custas')" title="De"> <span class="muted">a</span> <input type="date" value="${CUF.preset==='tudo'?'':CUF.ate}" onchange="relSet('ate',this.value,'custas')" title="Até">
+      ${multiSel('clis','Clientes',optsClis(),'custas')}
+      ${multiSel('procs','Processos',optsProcs(),'custas')}
+      <span class="muted">Valor de</span><input type="number" step="0.01" min="0" data-fid="vmin-custas" value="${CUF.vmin}" placeholder="mín." style="width:95px" onchange="relSet('vmin',this.value,'custas')"><span class="muted">a</span><input type="number" step="0.01" min="0" data-fid="vmax-custas" value="${CUF.vmax}" placeholder="máx." style="width:95px" onchange="relSet('vmax',this.value,'custas')">
+    </div>
+    <div class="filters" style="margin-bottom:0">
+      <span class="muted">Ordenar</span>${selF(CUF,'custas','ordem',[['data','Mais antigas primeiro'],['data_desc','Mais recentes primeiro'],['valor','Maior valor']])}
+      <span class="grow"></span>
+      <button class="btn" onclick="filtrosLimpar('custas')">Limpar filtros</button>
+      <button class="btn" onclick="exportarCustas()">Exportar Excel</button>
+      <button class="btn" onclick="window.print()">PDF / imprimir</button>
+    </div></div>`, nFiltrosDe(CUF,CUF_PADRAO,['preset','vmin','vmax','busca'],['clis','procs']));
+  $('#view').innerHTML = filtros + `
+  <div class="filters">
+    <div class="seg">${seg('abertas','A reembolsar')}${seg('reemb','Reembolsadas')}${seg('','Todas')}</div>
+    <input data-fid="busca-custas" placeholder="Buscar cliente, descrição, nº do processo..." style="min-width:280px" value="${esc(CUF.busca)}" oninput="FILTROS.custas.busca=this.value;relAtualizar('custas')">
+    <span class="grow"></span><button class="btn pri no-print" onclick="formLanc(null,{tipo:'despesa',reembolsavel:true})">+ Nova custa adiantada</button>
+  </div>
+  <div class="grid g3" style="margin-bottom:14px">
+    <div class="card kpi"><div class="lbl">A reembolsar pelos clientes</div><div class="val">${brl(sum(abertas))}</div><div class="sub">${abertas.length} lançamento(s) · desde o início</div></div>
+    <div class="card kpi"><div class="lbl">Nesta lista</div><div class="val">${brl(sum(L))}</div><div class="sub">${L.length} lançamento(s) · ${perTxt}</div></div>
+    ${CUF.sit!=='abertas'?`<div class="card kpi"><div class="lbl">Já reembolsadas na lista</div><div class="val pos">${brl(sum(noPer))}</div><div class="sub">${noPer.length} lançamento(s)</div></div>`:''}
+  </div>
+  ${grupos.map(([id,arr])=>{ const ab=arr.filter(l=>!l.reembolsado);
+    return `<div class="card" style="margin-bottom:14px"><div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0">${esc(id==='—'?'Sem cliente':nomeCli(id))} · ${brl(sum(arr))}</h3>${ab.length?`<button class="btn sm pri no-print" onclick="reembolsar(null,null,'${ab.map(l=>l.id).join(',')}')">Registrar reembolso${ab.length>1?` das ${ab.length} (${brl(sum(ab))})`:''}</button>`:''}</div>
+    <table><tbody>${arr.map(l=>{ const p=byId(S.processos,l.processo_id); return `<tr><td>${fdata(l.data)}</td><td>${esc(l.descricao)}${p?.numero?`<br><span class="muted">${esc(p.numero)}</span>`:''}</td><td class="num">${brl(l.valor)}</td><td class="num no-print" style="white-space:nowrap">${l.reembolsado?'<span class="pill ok">Reembolsada</span>':`<button class="btn sm" onclick="reembolsar(null,'${l.id}')">Reembolsado</button>`} <button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`; }).join('')}</tbody></table></div>`; }).join('') || `<div class="card empty">${CUF.sit==='abertas'&&!nFiltrosDe(CUF,CUF_PADRAO,['preset','vmin','vmax','busca'],['clis','procs'])?'Nenhuma custa pendente de reembolso.':'Nada encontrado com esses filtros.'}</div>`}`;
 };
-window.reembolsar = (cliId, lancId) => {
-  const alvo = lancId ? [byId(S.lanc,lancId)] : lancE().filter(l=>l.tipo==='despesa'&&l.reembolsavel&&!l.reembolsado&&((l.cliente_id||'—')===cliId));
+window.exportarCustas = () => {
+  const L=custasLista(), wb=XLSX.utils.book_new();
+  const rows=L.map(l=>({Data:fdata(l.data),Cliente:nomeCliPuro(l.cliente_id),Processo:byId(S.processos,l.processo_id)?.numero||'',Descrição:l.descricao,Situação:l.reembolsado?'Reembolsada':'A reembolsar',Valor:Number(l.valor)}));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Custas');
+  XLSX.writeFile(wb, `custas_reembolsaveis_${CUF.de}_a_${CUF.ate}.xlsx`);
+};
+window.reembolsar = (cliId, lancId, ids) => {
+  const alvo = ids ? ids.split(',').map(i=>byId(S.lanc,i)).filter(Boolean) : lancId ? [byId(S.lanc,lancId)] : lancE().filter(l=>l.tipo==='despesa'&&l.reembolsavel&&!l.reembolsado&&((l.cliente_id||'—')===cliId));
   const total = alvo.reduce((s,l)=>s+Number(l.valor),0);
   const contas = contasE().filter(c=>c.tipo!=='cartao'&&c.ativo);
   const catR = catsE('receita').find(c=>/reembolso/i.test(c.nome));
@@ -329,6 +437,7 @@ LF.semCartao = lsGet('fbb_lanc_sem_cartao','0')==='1'; // caixinha "Ocultar comp
 const PDF = novoFiltro(FILTRO_PADRAO.pend);
 const FILTROS = {rel:RF, lanc:LF, pend:PDF};
 const VIEW_DO = {rel:'relatorios', lanc:'lancamentos', pend:'pendentes'};
+FILTROS.hon = HF; VIEW_DO.hon = 'honorarios'; FILTROS.custas = CUF; VIEW_DO.custas = 'custas';
 function nFiltros(ctx){ const F=FILTROS[ctx], P=novoFiltro(FILTRO_PADRAO[ctx]); let n=0;
   ['tipo','sit','nat','busca','vmin','vmax','parc'].forEach(k=>{ if(F[k]!==P[k]) n++; });
   ['cats','contas','favs','clis','procs'].forEach(k=>{ if(F[k].length) n++; }); if(F.nf) n++;

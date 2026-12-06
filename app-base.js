@@ -397,7 +397,7 @@ function render(){
   const [y,m] = S.mes.split('-').map(Number);
   $('#pLabel').textContent = MESES[m-1]+' '+y;
   { const h=$('#pHoje'); if(h){ const at=S.mes===ym(hoje()); h.style.opacity=at?'.35':''; h.title=at?'Já está no mês atual':'Voltar para o mês atual'; } }
-  $('#periodoBox').classList.toggle('hidden', !!proc || ['cadastros','clientes','metas','pendentes','custas','favorecidos'].includes(S.view) || (S.view==='relatorios' && !['mes','mesant','tri','sem','ano','12m'].includes(RF.preset)) || (S.view==='lancamentos' && !['mes','mesant','tri','sem','ano','12m'].includes(LF.preset)) || (S.view==='notas' && typeof NF!=='undefined' && !['mes','mesant','tri','sem','ano','12m'].includes(NF.preset)));
+  $('#periodoBox').classList.toggle('hidden', !!proc || ['cadastros','clientes','metas','pendentes','favorecidos'].includes(S.view) || (['honorarios','custas'].includes(S.view) && typeof FILTROS!=='undefined' && !['mes','mesant','tri','sem','ano','12m'].includes(FILTROS[S.view==='custas'?'custas':'hon'].preset)) || (S.view==='relatorios' && !['mes','mesant','tri','sem','ano','12m'].includes(RF.preset)) || (S.view==='lancamentos' && !['mes','mesant','tri','sem','ano','12m'].includes(LF.preset)) || (S.view==='notas' && typeof NF!=='undefined' && !['mes','mesant','tri','sem','ano','12m'].includes(NF.preset)));
   if(proc && window.botaoNovoProc) botaoNovoProc(); else { $('#btnNovo').classList.remove('hidden'); $('#btnNovo').textContent='+ Lançamento'; $('#btnNovo').onclick=()=>formLanc(); }
   destruirGraficos();
   VIEWS[S.view]();
