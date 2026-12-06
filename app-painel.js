@@ -202,7 +202,7 @@ window.boletoMenu = id => {
     <div class="list-item"><span class="grow">Cliente<br><b>${esc(c?.nome||'sem cliente')}</b>${c?.documento?' · '+esc(c.documento):''}</span><span>Valor<br><b>${brl(l.valor)}</b></span><span>Vencimento<br><b>${fdata(l.vencimento||l.data)}</b></span></div>
     ${at?`<div class="card" style="margin:12px 0;background:#f6f9f7">
       <div style="margin-bottom:6px">Situação: <b>${ST_BOL[l.boleto_status]||l.boleto_status}</b></div>
-      ${l.boleto_linha?`<label class="f"><span>Linha digitável</span><div class="row"><input readonly value="${esc(l.boleto_linha)}" class="grow" style="font-family:monospace"><button class="btn" onclick="copiar('${esc(l.boleto_linha)}')">Copiar</button></div></label>`:''}
+      ${l.boleto_linha?`<label class="f"><span>Linha digitável</span><div class="row"><input readonly value="${esc(l.boleto_linha)}" class="grow" style="font-family:monospace"><button class="btn" onclick="copiar(${jsArg(l.boleto_linha)})">Copiar</button></div></label>`:''}
       ${l.boleto_pix?`<label class="f"><span>Pix copia e cola</span><div class="row"><input readonly value="${esc(l.boleto_pix)}" class="grow"><button class="btn" onclick="copiar(this.previousElementSibling.value)">Copiar</button></div></label>`:''}
       <div class="row">${l.boleto_carne_pdf?`<a class="btn pri" target="_blank" rel="noopener" href="${esc(l.boleto_carne_pdf)}">Abrir carnê completo</a>`:''}${l.boleto_pdf?`<a class="btn" target="_blank" rel="noopener" href="${esc(l.boleto_pdf)}">${l.efi_carnet_id?'PDF desta parcela':'Abrir PDF'}</a>`:''}${l.boleto_link?`<a class="btn" target="_blank" rel="noopener" href="${esc(l.boleto_link)}">Abrir link do boleto</a> <button class="btn" onclick="copiar('${esc(l.boleto_link)}')">Copiar link</button>`:''}</div></div>`
     :`<p class="muted">Será emitido pela Efí com multa de 10% e juros de 1% ao mês pro rata die após o vencimento. ${l.boleto_status==='canceled'?'O boleto anterior foi cancelado.':''}</p>`}
@@ -352,7 +352,7 @@ VIEWS.cartoes = () => {
     return `<div class="card" style="margin-bottom:14px">
       <div class="row" style="margin-bottom:10px"><h3 class="grow" style="margin:0">${esc(c.nome)}</h3>
         <span class="muted">Fecha dia ${c.dia_fechamento||'?'}${multi?'':` · vence ${fdata(venc)}`}</span>
-        ${multi?'':pago>=total-0.005&&total>0?'<span class="pill ok">Fatura paga</span>':total>0?`<button class="btn sm pri" onclick="pagarFatura('${c.id}',${total-pago})">Pagar fatura</button>`:''}</div>
+        ${multi?'':pago>=total-0.005&&total>0?'<span class="pill ok">Fatura paga</span>':total>0?`<button class="btn sm pri" onclick="pagarFatura('${c.id}',${total-pago},'${mIni}')">Pagar fatura</button>`:''}</div>
       <div class="grid g3" style="margin-bottom:10px">
         <div class="kpi"><div class="lbl">${multi?`Faturas de ${nomeFat(mIni)} a ${nomeFat(mFim)}`:`Fatura de ${MESES[+mIni.slice(5)-1]}${mIni.slice(0,4)!==ym(hoje()).slice(0,4)?' '+mIni.slice(0,4):''}`}</div><div class="val">${brl(total)}</div>${pago?`<div class="sub">${brl(pago)} pago</div>`:''}${totPrevAll?`<div class="sub" style="color:#9a6700">+ ${brl(totPrevAll)} previsto, não confirmado (${brl(total+totPrevAll)} com previstos)</div>`:''}</div>
         <div class="kpi"><div class="lbl">Limite usado (hoje)</div><div class="val">${brl(usado)}</div></div>

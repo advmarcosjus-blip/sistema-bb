@@ -84,8 +84,8 @@ async function quitarFatura(c, mes, dataPg){
   await q(sb.from('lancamentos').update(upd).in('id',abertos.map(l=>l.id))); abertos.forEach(l=>Object.assign(l,upd));
   return abertos.length;
 }
-window.pagarFatura = (cartaoId, valor) => {
-  const c = byId(S.contas,cartaoId);
+window.pagarFatura = (cartaoId, valor, mesFat) => {
+  const c = byId(S.contas,cartaoId); mesFat = mesFat || S.mes;
   const origens = contasE().filter(x=>x.tipo!=='cartao'&&x.ativo);
   abrirModal(`<h3>Pagar fatura · ${esc(c.nome)}</h3>
     <label class="f"><span>Pagar com a conta</span><select id="pfConta">${origens.map(o=>`<option value="${o.id}">${esc(o.nome)}</option>`).join('')}</select></label>
@@ -95,9 +95,9 @@ window.pagarFatura = (cartaoId, valor) => {
   $('#pfOk').onclick = async () => {
     if(!origens.length){ toast('Cadastre uma conta corrente antes.'); return; }
     const d=$('#pfData').value;
-    const row = {escopo:S.escopo,tipo:'transferencia',descricao:'Pagamento fatura '+c.nome,valor:Number($('#pfValor').value),data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:$('#pfConta').value,conta_destino_id:c.id,obs:'fatura:'+S.mes};
+    const row = {escopo:S.escopo,tipo:'transferencia',descricao:'Pagamento fatura '+c.nome,valor:Number($('#pfValor').value),data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:$('#pfConta').value,conta_destino_id:c.id,obs:'fatura:'+mesFat};
     const ins = await q(sb.from('lancamentos').insert(row).select()); S.lanc=ins.concat(S.lanc);
-    const r = await quitarFatura(c, S.mes, d);
+    const r = await quitarFatura(c, mesFat, d);
     fecharModal(); toast(r?'Fatura paga. '+r+' compra(s) quitada(s).':'Pagamento registrado. A fatura ainda tem saldo em aberto.'); render();
   };
 };
@@ -601,7 +601,7 @@ VIEWS.relatorios = () => {
   const grupos={}; L.forEach(l=>{ const [k,n]=chaveGrupo(l,ref); const g=grupos[k]=grupos[k]||{k,n,q:0,r:0,d:0,ab:0}; g.q++; if(l.tipo==='receita') g.r+=Number(l.valor); else if(l.tipo==='despesa') g.d+=Number(l.valor); if(!l.pago&&l.tipo!=='transferencia') g.ab+=Number(l.valor); });
   let G=Object.values(grupos); G.sort(RF.agrupar==='mes'?(a,b)=>a.k.localeCompare(b.k):(a,b)=>(b.r+b.d)-(a.r+a.d));
   const tabAgr = RF.agrupar==='dre' ? relDRE(L,tR,tD) : `<table id="tblAgr"><thead><tr><th>${AGR[RF.agrupar]}</th><th class="num">Qtd.</th><th class="num">Receitas</th><th class="num">Despesas</th><th class="num">Saldo</th><th class="num">Em aberto</th><th class="num">% das despesas</th></tr></thead><tbody>
-    ${G.map(g=>`<tr style="cursor:pointer" onclick="relDrill('${esc(g.k)}')" title="Clique para filtrar"><td><b>${esc(g.n)}</b></td><td class="num">${g.q}</td><td class="num">${g.r?brl(g.r):''}</td><td class="num">${g.d?brl(g.d):''}</td><td class="num ${g.r-g.d<0?'neg':'pos'}">${brl(g.r-g.d)}</td><td class="num">${g.ab?brl(g.ab):''}</td><td class="num muted">${tD&&g.d?(g.d/tD*100).toFixed(1).replace('.',',')+'%':''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Nada no período com esses filtros.</td></tr>'}
+    ${G.map(g=>`<tr style="cursor:pointer" onclick="relDrill(${jsArg(g.k)})" title="Clique para filtrar"><td><b>${esc(g.n)}</b></td><td class="num">${g.q}</td><td class="num">${g.r?brl(g.r):''}</td><td class="num">${g.d?brl(g.d):''}</td><td class="num ${g.r-g.d<0?'neg':'pos'}">${brl(g.r-g.d)}</td><td class="num">${g.ab?brl(g.ab):''}</td><td class="num muted">${tD&&g.d?(g.d/tD*100).toFixed(1).replace('.',',')+'%':''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Nada no período com esses filtros.</td></tr>'}
     ${G.length?`<tr><td><b>Total</b></td><td class="num"><b>${L.length}</b></td><td class="num"><b>${brl(tR)}</b></td><td class="num"><b>${brl(tD)}</b></td><td class="num ${tR-tD<0?'neg':'pos'}"><b>${brl(tR-tD)}</b></td><td class="num"><b>${brl(sum(aberto))}</b></td><td></td></tr>`:''}
   </tbody></table>`;
 

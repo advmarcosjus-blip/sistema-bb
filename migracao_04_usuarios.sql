@@ -6,7 +6,7 @@ create table if not exists escritorio (
   nome text
 );
 insert into escritorio (dono_id, nome)
-select id, 'Barbosa & Biondi Advogados' from auth.users where lower(email) = 'advmarcos.jus@gmail.com'
+select id, 'Barbosa & Biondi Advogados' from auth.users where lower(email) = 'seu-email@exemplo.com'
 on conflict (id) do nothing;
 alter table escritorio enable row level security;
 

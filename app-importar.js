@@ -15,7 +15,7 @@ function carregarPdfJs(){
 // PDF com texto: remonta as linhas pela posição na página e pega as que começam por "nº  dd/mm/aaaa"
 async function linhasPdf(buf){
   await carregarPdfJs();
-  const pdf=await pdfjsLib.getDocument({data:buf}).promise, linhas=[];
+  const pdf=await pdfjsLib.getDocument({data:buf,isEvalSupported:false}).promise, linhas=[];
   for(let i=1;i<=pdf.numPages;i++){
     const tc=await (await pdf.getPage(i)).getTextContent(), porY={};
     tc.items.forEach(it=>{ if(!it.str.trim()) return; const y=Math.round(it.transform[5]/2.5); (porY[y]=porY[y]||[]).push(it); });

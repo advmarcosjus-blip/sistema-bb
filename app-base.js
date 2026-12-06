@@ -11,6 +11,8 @@ if(AMB_TESTE){ document.title='[TESTE] '+document.title; addEventListener('DOMCo
 const VEIO_CONVITE = /type=invite/.test(location.hash);
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const $ = s => document.querySelector(s);
+// texto como argumento de função dentro de onclick="..." (aspas e barras não quebram o código)
+const jsArg = s => esc(JSON.stringify(String(s ?? '')));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brl = v => (Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const hoje = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
@@ -177,7 +179,7 @@ async function iniciar(){
   if(S.papel==='membro'){
     S.area='proc';
     const pf=S.membro.permissoes||{};
-    const [cl,pr,la]=await Promise.all([pf.clientes?.ver?q(sb.from('clientes').select('*').order('nome')):[], pf.processos?.ver?q(sb.from('processos').select('*').order('numero')):[], pf.financeiro?.ver?q(sb.from('lancamentos').select('*').eq('escopo','escritorio')):[]]);
+    const [cl,pr,la]=await Promise.all([pf.clientes?.ver?carregarTodos('clientes','nome'):[], pf.processos?.ver?carregarTodos('processos','numero'):[], pf.financeiro?.ver?carregarTodos('lancamentos','data',false).then(L=>L.filter(l=>l.escopo==='escritorio')):[]]);
     S.clientes=cl; S.processos=pr; S.lanc=la;
     $('#userEmail').textContent = (S.membro.nome||'')+' · '+S.user.email;
   } else {
@@ -202,8 +204,8 @@ async function carregar(){
   const [c,cat,cl,pr,so,me,fv,la] = await Promise.all([
     q(sb.from('contas').select('*').order('nome')),
     q(sb.from('categorias').select('*').order('nome')),
-    q(sb.from('clientes').select('*').order('nome')),
-    q(sb.from('processos').select('*').order('numero')),
+    carregarTodos('clientes','nome'),
+    carregarTodos('processos','numero'),
     q(sb.from('socios').select('*').order('nome')),
     q(sb.from('metas').select('*').order('prazo')),
     q(sb.from('favorecidos').select('*').order('nome')),
@@ -294,7 +296,7 @@ async function carregarTodos(tabela, coluna, asc=true){
 async function carregarLanc(){
   let out=[], from=0;
   while(true){
-    const d = await q(sb.from('lancamentos').select('*').order('data',{ascending:false}).range(from, from+999));
+    const d = await q(sb.from('lancamentos').select('*').order('data',{ascending:false}).order('id').range(from, from+999));
     out = out.concat(d); if(d.length<1000) break; from+=1000;
   }
   return out;

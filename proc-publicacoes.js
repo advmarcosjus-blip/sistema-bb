@@ -57,7 +57,7 @@ window.buscarPublicacoes = async (silencioso=false, per=null) => {
     j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.erro||('erro '+r.status));
   }catch(e){ if(!silencioso) toast('Publicações: '+e.message); return 0; }
   const novos=j.novos||0, erros=j.erros||[];
-  if(novos){ const {data}=await sb.from('publicacoes').select('*').order('data_disp',{ascending:false}).limit(1000); if(data) S.publicacoes=data; }
+  if(novos){ const {data}=await sb.from('publicacoes').select('*').order('data_disp',{ascending:false}).limit(1000); if(data) S.publicacoes=data; gerarAndamentosPub().catch(()=>{}); }
   if(!per && !erros.length) await salvarPref('djen_ultima_busca', hoje());
   if(erros.length) toast('Publicações: '+erros[0]);
   else if(novos || !silencioso) toast(novos ? `${novos} publicação(ões) nova(s). O prazo vai para a agenda quando você tratar cada uma.` : 'Nenhuma publicação nova.');
@@ -137,15 +137,15 @@ function cardPub(x){
   return `<div class="card" style="margin-bottom:12px;${x.status==='nova'?'border-left:4px solid #d4a017':''}">
   <div class="row" style="align-items:flex-start;gap:12px">${selPubBox(x)}
     <div class="grow"><div><b>${isoBr(x.data_disp)}</b> · ${esc(x.tribunal||'')} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} ${x.status!=='nova'?`<span class="pill neu">${x.status==='tratada'?'tratada':'ignorada'}</span>`:''}</div>
-      <div style="margin-top:3px"><b class="num-copiar" onclick="copiar('${esc(x.numero||'')}')" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">${esc(nomeCli(p.cliente_id))}</a>`:`<span class="pill late">processo não cadastrado</span>`}</div>
+      <div style="margin-top:3px"><b class="num-copiar" onclick="copiar(${jsArg(x.numero||'')})" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">${esc(nomeCli(p.cliente_id))}</a>`:`<span class="pill late">processo não cadastrado</span>`}</div>
       <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · '+esc(pols):''}</div></div>
     <div style="text-align:right;min-width:190px">${x.prazo_dias?`<div style="font-weight:600">${x.prazo_dias} ${rotContagem(x)}${ev?'':' <span class="muted" style="font-weight:400">(a confirmar)</span>'}</div>
       <div class="muted" style="font-size:12.5px">vence ${isoBr(prazoPub(x).fim)}${ev?` · agenda ${isoBr(ev.data)}`:' · fora da agenda'}</div>`:`<div class="neg" style="font-weight:600">Prazo não identificado</div><div class="muted" style="font-size:12.5px">${ev?'agenda '+isoBr(ev.data):'informe ao tratar'}</div>`}</div></div>
   <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(x.texto||'')}</div></details>
   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
-    ${x.link?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}${btSisPub(x)}
+    ${/^https:\/\//i.test(x.link||'')?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}${btSisPub(x)}
     ${!p&&pode('processos','editar')?`<button class="btn sm pri" onclick="vincularPub('${x.id}')">Vincular a processo existente</button><button class="btn sm" onclick="cadastrarDaPub('${x.id}')">Cadastrar como processo novo</button>`:''}
-    ${p&&pode('processos','editar')?`<button class="btn sm" onclick="andamentoDaPub('${x.id}')">Registrar como andamento</button>`:''}
+    ${p&&andDaPub(x)?`<span class="pill ok" title="A publicação já está nos andamentos do processo">✓ nos andamentos</span>`:p&&pode('processos','editar')?`<button class="btn sm" onclick="andamentoDaPub('${x.id}')">Registrar como andamento</button>`:''}
     <span class="grow"></span>
     ${ed&&(x.origem||'minha')==='minha'?`<button class="btn sm ${x.status==='tratada'?'':'pri'}" onclick="tratarPub('${x.id}')">${x.status==='tratada'?'Alterar prazo':'Tratar'}</button>`:''}
     ${ed&&(x.origem||'minha')!=='minha'&&x.status!=='tratada'?`<button class="btn sm pri" onclick="statusPub('${x.id}','tratada')">Marcar tratada</button>`:''}
@@ -158,11 +158,11 @@ function cardPubCli(x){
   return `<div class="card" style="margin-bottom:12px;${x.status==='nova'?`border-left:4px solid ${x.sem_advogado||edital?'#c0392b':'#d4a017'}`:''}">
   <div class="row" style="align-items:flex-start;gap:12px">${selPubBox(x)}<div class="grow">
     <div><b>${isoBr(x.data_disp)}</b> · ${esc(x.tribunal||'')} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} ${edital?'<span class="pill neg">EDITAL</span>':''} ${x.sem_advogado?'<span class="pill neg">⚠ sem advogado</span>':''} ${x.status!=='nova'?`<span class="pill neu">${x.status==='tratada'?'tratada':'ignorada'}</span>`:''}</div>
-    <div style="margin-top:3px"><b class="num-copiar" onclick="copiar('${esc(x.numero||'')}')" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> · ${/^processo /.test(x.oab||'')?'processo monitorado · cliente':'cliente monitorado'}: ${c?`<a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}')">${esc(c.nome)}</a>`:'—'} ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">processo cadastrado</a>`:'<span class="muted">· processo não cadastrado</span>'}</div>
+    <div style="margin-top:3px"><b class="num-copiar" onclick="copiar(${jsArg(x.numero||'')})" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> · ${/^processo /.test(x.oab||'')?'processo monitorado · cliente':'cliente monitorado'}: ${c?`<a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}')">${esc(c.nome)}</a>`:'—'} ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">processo cadastrado</a>`:'<span class="muted">· processo não cadastrado</span>'}</div>
     <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · partes: '+esc(pols):''}</div></div></div>
   <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(x.texto||'')}</div></details>
   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
-    ${x.link?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}${btSisPub(x)}
+    ${/^https:\/\//i.test(x.link||'')?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}${btSisPub(x)}
     ${!p&&pode('processos','editar')?`<button class="btn sm pri" onclick="cadastrarDaPub('${x.id}')">Cadastrar como processo</button><button class="btn sm" onclick="vincularPub('${x.id}')">Vincular a processo existente</button>`:''}
     <span class="grow"></span>
     ${ed&&x.status!=='tratada'?`<button class="btn sm pri" onclick="statusPub('${x.id}','tratada')">Marcar tratada</button>`:''}
@@ -208,7 +208,7 @@ window.tratarPub = id => {
   <label class="f"><span>Contagem</span><select id="tpModo"><option value="uteis" ${corr?'':'selected'}>Dias úteis (cível, CPC)</option><option value="corridos" ${corr?'selected':''}>Dias corridos (criminal, CPP)</option></select></label></div>
   <label class="chk" id="tpUrgW"><input type="checkbox" id="tpUrg" ${x.prazo_urgente?'checked':''}> Réu preso / urgente (corre também no recesso de 20/12 a 20/01)</label>
   <label class="chk"><input type="checkbox" id="tpSem"> Sem prazo (só ciência): trata sem lançar na agenda${ev?' e apaga o evento já lançado':''}</label>
-  ${p&&pode('processos','editar')?`<label class="chk"><input type="checkbox" id="tpAnd" ${x.status==='tratada'?'':'checked'}> Registrar também como andamento do processo</label>`:''}
+  ${p&&pode('processos','editar')?(andDaPub(x)?`<p class="muted" style="font-size:12.5px;margin:4px 0">✓ Esta publicação já está nos andamentos do processo. A anotação, se houver, é acrescentada a ele.</p><input type="checkbox" id="tpAnd" checked hidden>`:`<label class="chk"><input type="checkbox" id="tpAnd" ${x.status==='tratada'?'':'checked'}> Registrar também como andamento do processo</label>`):''}
   <div class="card" id="tpPrev" style="margin:10px 0;font-size:13.5px;background:#f4f7fc"></div>
   <label class="f"><span>Anotação (vai para o evento da agenda e para o andamento)</span><textarea id="tpNota" rows="3" data-rico placeholder="Ex.: pedir documentos ao cliente antes do prazo">${esc(notaDaDescPub(ev?.descricao))}</textarea></label>
   <div class="err" id="tpErr"></div>
@@ -241,7 +241,7 @@ window.tratarPub = id => {
         Object.assign(x,{evento_id:e.id,data_fim:e.fim,status:'tratada'});
         toast(`Prazo de ${n} ${cr?'dias corridos':'dias úteis'}: vence ${isoBr(e.fim)}. Evento lançado em ${isoBr(byId(S.eventos,e.id)?.data)}.`);
       }
-      if($('#tpAnd')?.checked) await andamentoDaPub(id, nota);
+      if($('#tpAnd')?.checked) await andamentoDaPub(id, nota, true);
       modalSujo=false; fecharModal(); render();
     } finally { const b=$('#tpOk'); if(b) b.disabled=false; }
   };
@@ -249,10 +249,44 @@ window.tratarPub = id => {
 window.ajustarPrazoPub = window.tratarPub;
 window.cadastrarDaPub = id => { const x=byId(S.publicacoes,id);
   formProcesso(null,{numero:x.numero,tribunal:x.tribunal,vara:x.orgao,sistema:x.tribunal==='TJMG'?'eproc':'PJe'});
-  const obs=setInterval(async()=>{ if(!$('#modal').classList.contains('hidden')) return; clearInterval(obs); const p=procPorNumero(x.numero); if(p){ x.processo_id=p.id; await q(sb.from('publicacoes').update({processo_id:p.id}).eq('id',id)); if(x.evento_id) await criarEventoPub(x); render(); } },800); };
-window.andamentoDaPub = async (id, nota) => { const x=byId(S.publicacoes,id);
-  const row={processo_id:x.processo_id,data:x.data_disp,tipo:'intimacao',descricao:juntarNotaPub(nota,(x.tipo_documento||'Intimação')+' publicada no DJEN em '+isoBr(x.data_disp)+'. '+(x.texto||'').replace(/\s+/g,' ').slice(0,900))};
-  const d=await q(sb.from('andamentos').insert(row).select()); S.andamentos.unshift(d[0]); toast('Andamento registrado no processo.'); };
+  const obs=setInterval(async()=>{ if(!$('#modal').classList.contains('hidden')) return; clearInterval(obs); const p=procPorNumero(x.numero); if(p){ x.processo_id=p.id; await q(sb.from('publicacoes').update({processo_id:p.id}).eq('id',id)); if(x.evento_id) await criarEventoPub(x); render(); gerarAndamentosPub().catch(()=>{}); } },800); };
+// Andamento gerado pela publicação: marcado com origem 'pub:<id>' para não duplicar.
+// Os registrados antes disso (pelo botão) são reconhecidos pela data e pelo começo do texto.
+const textoAndPub = x => (x.tipo_documento||'Intimação')+' publicada no DJEN em '+isoBr(x.data_disp)+'. '+(x.texto||'').replace(/\s+/g,' ').slice(0,900);
+const soLetras = t => String(t||'').toLowerCase().replace(/<[^>]*>/g,' ').replace(/&[a-z]+;|&#[0-9]+;/g,' ').replace(/[^a-z0-9à-ú]/g,'');
+const chaveTextoPub = x => soLetras('publicada no DJEN em '+isoBr(x.data_disp)+'. '+(x.texto||'').replace(/\s+/g,' ').slice(0,300));
+function andDaPub(x){
+  if(!x?.processo_id) return null;
+  const marca='pub:'+x.id, porMarca=(S.andamentos||[]).find(a=>a.origem===marca); if(porMarca) return porMarca;
+  // mesmo processo, mesma data e mesmo texto = mesmo andamento (inclusive a mesma intimação publicada duas vezes, uma para cada advogado)
+  const trecho=chaveTextoPub(x);
+  return (S.andamentos||[]).find(a=>a.processo_id===x.processo_id && a.data===x.data_disp && soLetras(a.descricao).includes(trecho)) || null;
+}
+window.andDaPub = andDaPub;
+window.andamentoDaPub = async (id, nota, silencioso) => { const x=byId(S.publicacoes,id); if(!x?.processo_id) return;
+  const ja=andDaPub(x), descricao=juntarNotaPub(nota, textoAndPub(x));
+  if(ja){ if(nota && ja.descricao!==descricao){ await q(sb.from('andamentos').update({descricao}).eq('id',ja.id)); ja.descricao=descricao; if(!silencioso) toast('Anotação acrescentada ao andamento do processo.'); }
+    else if(!silencioso) toast('Esta publicação já está nos andamentos do processo.'); return ja; }
+  const row={processo_id:x.processo_id,data:x.data_disp,tipo:'intimacao',descricao,origem:'pub:'+x.id};
+  const d=await q(sb.from('andamentos').insert(row).select()); S.andamentos.unshift(d[0]); if(!silencioso) toast('Andamento registrado no processo.'); if(!silencioso) render(); return d[0]; };
+// Toda publicação nova ligada a um processo cadastrado já vira andamento, sem precisar clicar.
+// A publicação continua em "novas" até ser tratada (o prazo só vai para a agenda ao tratar).
+// Se o andamento automático for excluído, ele não é recriado (lista guardada nas preferências).
+let gerandoAndPub=false;
+window.gerarAndamentosPub = async () => {
+  if(gerandoAndPub || !pode('processos','editar') || !S.andamentos || !S.publicacoes?.length) return 0;
+  const excl=new Set(lerPref('pub_and_excl')||[]);
+  const L=S.publicacoes.filter(x=>x.status==='nova' && x.processo_id && byId(S.processos,x.processo_id) && !excl.has(x.id) && !andDaPub(x));
+  // publicações repetidas (mesmo processo, data e texto) geram um andamento só
+  const vistos=new Set(); for(let i=L.length-1;i>=0;i--){ const k=L[i].processo_id+'|'+L[i].data_disp+'|'+chaveTextoPub(L[i]); if(vistos.has(k)) L.splice(i,1); else vistos.add(k); }
+  if(!L.length) return 0; gerandoAndPub=true;
+  try{
+    for(let i=0;i<L.length;i+=100){ const rows=L.slice(i,i+100).map(x=>({processo_id:x.processo_id,data:x.data_disp,tipo:'intimacao',descricao:textoAndPub(x),origem:'pub:'+x.id}));
+      const {data,error}=await sb.from('andamentos').insert(rows).select(); if(error){ console.warn('andamentos automáticos:', error.message); break; } S.andamentos.unshift(...data); }
+  } finally { gerandoAndPub=false; }
+  if(['p_processo','p_publicacoes','p_painel'].includes(S.view)) render();
+  return L.length;
+};
 window.formOabs = () => { const L=oabsMonitoradas(), N=nomesMonitorados(), LO=oabsOutros(), NO=nomesOutros(), M=S.clientes.filter(c=>c.monitorar_djen).sort((a,b)=>a.nome.localeCompare(b.nome)), MP=S.processos.filter(p=>p.monitorar_djen);
   abrirModal(`<h3>Monitoramento de publicações (DJEN)</h3>
   <p class="muted" style="margin-top:-6px;font-size:13px">A busca roda todo dia às 7h no servidor e também ao abrir o sistema. As publicações das <b>suas</b> OABs e nomes ficam em Minhas publicações: o prazo vai para a agenda quando você trata cada uma. Outros advogados, clientes e processos monitorados só geram alerta.</p>
@@ -295,5 +329,5 @@ window.vincularPub = id => {
     const lista=(p.numeros_vinculados||[]).filter(n=>digNum(n)!==digNum(x.numero)).concat([v]);
     await q(sb.from('processos').update({numeros_vinculados:lista}).eq('id',pid)); p.numeros_vinculados=lista;
     for(const y of S.publicacoes.filter(y=>!y.processo_id && digNum(y.numero)===digNum(x.numero))){ y.processo_id=pid; await q(sb.from('publicacoes').update({processo_id:pid}).eq('id',y.id)); if(y.evento_id) await criarEventoPub(y); }
-    fecharModal(); toast('Vinculado ao processo de '+nomeCli(p.cliente_id)+'.'); render(); };
+    fecharModal(); toast('Vinculado ao processo de '+nomeCli(p.cliente_id)+'.'); render(); gerarAndamentosPub().catch(()=>{}); };
 };

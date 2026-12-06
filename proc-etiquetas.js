@@ -2,13 +2,13 @@
    ETIQUETAS
    ===================================================================== */
 const CORES_ETQ = ['#1f5f8b','#c62828','#b26b00','#0a7d24','#6a4ce2','#d6336c','#00897b','#5f6670'];
-function corEtq(nome){ return (S.etiquetas||[]).find(e=>e.nome===nome)?.cor || '#5f6670'; }
+function corEtq(nome){ const c=(S.etiquetas||[]).find(e=>e.nome===nome)?.cor; return /^#[0-9a-f]{3,8}$/i.test(c||'') ? c : '#5f6670'; }
 function pillEtq(nome){ const c=corEtq(nome); return `<span class="pill" style="background:${c}1f;color:${c};border:1px solid ${c}55">${esc(nome)}</span>`; }
 VIEWS.p_etiquetas = () => {
   const E=(S.etiquetas||[]).slice().sort((a,b)=>a.nome.localeCompare(b.nome));
   $('#view').innerHTML = `<div class="card" style="padding:0"><table><thead><tr><th>Etiqueta</th><th class="num">Processos</th><th></th></tr></thead><tbody>
   ${E.map(e=>{ const n=S.processos.filter(p=>(p.etiquetas||[]).includes(e.nome)).length;
-    return `<tr><td>${pillEtq(e.nome)}</td><td class="num">${n?`<a style="cursor:pointer;text-decoration:underline" onclick="PF.etiqueta='${esc(e.nome)}';PF.status='';PF.ativ='';S.view='p_processos';render()">${n}</a>`:'0'}</td><td class="num"><button class="btn sm" onclick="formEtiqueta('${e.id}')">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="3" class="empty">Nenhuma etiqueta. Clique em "+ Etiqueta".</td></tr>'}
+    return `<tr><td>${pillEtq(e.nome)}</td><td class="num">${n?`<a style="cursor:pointer;text-decoration:underline" onclick="PF.etiqueta=${jsArg(e.nome)};PF.status='';PF.ativ='';S.view='p_processos';render()">${n}</a>`:'0'}</td><td class="num"><button class="btn sm" onclick="formEtiqueta('${e.id}')">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="3" class="empty">Nenhuma etiqueta. Clique em "+ Etiqueta".</td></tr>'}
   </tbody></table></div>`;
 };
 window.formEtiqueta = id => {

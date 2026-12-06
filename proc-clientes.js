@@ -420,10 +420,12 @@ window.formCliente = (id, aoSalvar) => {
     fecharModal(); toast('Cliente salvo.');
     if(aoSalvar) aoSalvar(novo); else render();
   };
-  if(id&&$('#kDel')) $('#kDel').onclick=()=>confirmar('Excluir este cliente? Os processos dele também serão excluídos. Os lançamentos financeiros continuam, sem o vínculo. Se ele apenas encerrou o atendimento, prefira desmarcar "Cliente ativo".', async()=>{
+  if(id&&$('#kDel')) $('#kDel').onclick=()=>{ const np=S.processos.filter(p=>p.cliente_id===id).length;
+    if(np){ toast(`Este cliente tem ${np} processo(s). Excluir o cliente apagaria os processos e todos os andamentos. Desmarque "Cliente ativo" ou exclua/transfira os processos antes.`); return; }
+    confirmar('Excluir este cliente? Os processos dele também serão excluídos. Os lançamentos financeiros continuam, sem o vínculo. Se ele apenas encerrou o atendimento, prefira desmarcar "Cliente ativo".', async()=>{
     await q(sb.from('clientes').delete().eq('id',id));
     S.clientes=S.clientes.filter(x=>x.id!==id); const pids=S.processos.filter(p=>p.cliente_id===id).map(p=>p.id);
     S.processos=S.processos.filter(p=>p.cliente_id!==id); S.andamentos=S.andamentos.filter(a=>!pids.includes(a.processo_id));
     S.lanc.forEach(l=>{ if(l.cliente_id===id){l.cliente_id=null;l.processo_id=null;} });
-    S.view='p_clientes'; render(); });
+    S.view='p_clientes'; render(); }); };
 };

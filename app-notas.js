@@ -22,7 +22,7 @@ function linhasNotas(){
     if(l.nf_emitida || e){
       linhas.push({ l, e, sit: canc?'cancelada':'emitida', numero: (e&&e.numero) || l.nf_numero || '',
         origem: e ? (e.ambiente==='restrita'?'teste':'sistema') : 'fora',
-        data: e ? (e.created_at||'').slice(0,10) : (l.data_pagamento||l.data) });
+        data: e ? (e.created_at ? isoDe(new Date(e.created_at)) : '') : (l.data_pagamento||l.data) });
       if(canc && nfPendente(l)) linhas.push({ l, sit:'pendente', numero:'', origem:'', data: l.data_pagamento||l.data });
     } else if(nfPendente(l)){
       linhas.push({ l, sit:'pendente', numero:'', origem:'', data: l.data_pagamento||l.data });

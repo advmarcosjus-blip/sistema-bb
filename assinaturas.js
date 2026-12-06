@@ -41,7 +41,7 @@ VIEWS.p_assinaturas = () => {
     return `<tr><td>${fdata(a.created_at.slice(0,10))}</td><td><b>${esc(a.titulo)}</b>${a.exige_selfie?' <span title="Exige selfie">🤳</span>':''}${a.exige_doc?' <span title="Exige foto do documento">🪪</span>':''}${a.exige_codigo?' <span title="Código por e-mail">✉️</span>':''}${cli?`<br><span class="muted" style="font-size:12.5px">${esc(nomeCliExib(cli))}</span>`:''}</td>
     <td>${esc(a.signatario_nome)}${a.signatario_contato?`<br><span class="muted" style="font-size:12.5px">${esc(a.signatario_contato)}</span>`:''}</td>
     <td><span class="pill ${c}">${t}</span>${a.assinado_em?`<br><span class="muted" style="font-size:12px">${new Date(a.assinado_em).toLocaleString('pt-BR')} · aberto ${(a.eventos||[]).filter(e=>e.e==='visualizou').length}x</span>`:st==='pendente'?`<br><span class="muted" style="font-size:12px">${(n=>n?`abriu ${n} ${n>1?'vezes':'vez'}`:'ainda não abriu')((a.eventos||[]).filter(e=>e.e==='visualizou').length)}</span>`:''}</td>
-    <td style="font-family:monospace">${a.codigo}</td>
+    <td style="font-family:monospace">${esc(a.codigo)}</td>
     <td class="num" style="white-space:nowrap">${st==='assinado'?`<button class="btn sm pri" onclick="assBaixar('${a.id}',true)">PDF assinado</button>`:''}
       ${st==='pendente'?`<button class="btn sm" onclick="assEnviar('${a.id}')">Enviar link</button>`:''}
       <button class="btn sm" onclick="assDetalhes('${a.id}')">Detalhes</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhuma solicitação de assinatura.</td></tr>'}
@@ -74,13 +74,13 @@ window.assDetalhes = id => {
   const a=byId(S.assinaturas,id), st=assStatus(a), cli=byId(S.clientes,a.cliente_id);
   const nomeEv={criado:'Enviado para assinatura',visualizou:'Signatário abriu o documento',tentativa_recusada:'Tentativa recusada',assinou:'Assinado',cancelado:'Cancelado',onedrive:'Copiado para o OneDrive'};
   abrirModal(`<h3>${esc(a.titulo)}</h3>
-    <p><span class="pill ${ASS_ST[st][1]}">${ASS_ST[st][0]}</span> · código <b style="font-family:monospace">${a.codigo}</b>${cli?` · ${esc(nomeCliExib(cli))}`:''}</p>
+    <p><span class="pill ${ASS_ST[st][1]}">${ASS_ST[st][0]}</span> · código <b style="font-family:monospace">${esc(a.codigo)}</b>${cli?` · ${esc(nomeCliExib(cli))}`:''}</p>
     <p class="muted" style="font-size:13px">Signatário: ${esc(a.signatario_nome)}${a.signatario_contato?' · '+esc(a.signatario_contato):''} · válido até ${new Date(a.expira_em).toLocaleDateString('pt-BR')}</p>
     ${a.exige_selfie||a.exige_doc||a.exige_codigo?`<p class="muted" style="font-size:12.5px">Exigido: ${[a.exige_selfie?'selfie':'',a.exige_doc?'foto do documento':'',a.exige_codigo?'código enviado a '+esc(a.signatario_email||''):''].filter(Boolean).join(' e ')}</p>`:''}
-    ${a.hash_assinado?`<p class="muted" style="font-size:12px;word-break:break-all">SHA-256 do assinado: ${a.hash_assinado}</p>`:''}
+    ${a.hash_assinado?`<p class="muted" style="font-size:12px;word-break:break-all">SHA-256 do assinado: ${esc(a.hash_assinado)}</p>`:''}
     ${Object.keys(a.evidencias?.fotos||{}).length?`<div id="asFotos" style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0">Carregando fotos...</div>`:''}
     <h4 style="margin:12px 0 6px">Histórico · link aberto ${(a.eventos||[]).filter(e=>e.e==='visualizou').length} vez(es)</h4>
-    <div style="max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:8px">${(a.eventos||[]).map(e=>`<div class="list-item"><span class="grow">${nomeEv[e.e]||e.e}${e.motivo?' · '+esc(e.motivo):''}<br><span class="muted" style="font-size:12px">${new Date(e.t).toLocaleString('pt-BR')}${e.ip?' · IP '+esc(e.ip):''}</span></span></div>`).join('')||'<div class="empty">Sem eventos.</div>'}</div>
+    <div style="max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:8px">${(a.eventos||[]).map(e=>`<div class="list-item"><span class="grow">${esc(nomeEv[e.e]||e.e)}${e.motivo?' · '+esc(e.motivo):''}<br><span class="muted" style="font-size:12px">${new Date(e.t).toLocaleString('pt-BR')}${e.ip?' · IP '+esc(e.ip):''}</span></span></div>`).join('')||'<div class="empty">Sem eventos.</div>'}</div>
     <div class="modal-actions">${ehDono()?`<button class="btn danger" id="asDel" style="margin-right:auto">Excluir</button>`:''}${st==='pendente'?`<button class="btn danger" id="asCan">Cancelar solicitação</button>`:''}
       <button class="btn" onclick="assBaixar('${a.id}',false)">Original</button>${st==='assinado'?`<button class="btn pri" onclick="assBaixar('${a.id}',true)">PDF assinado</button>`:''}
       <button class="btn" onclick="fecharModal()">Fechar</button></div>`, {medio:true});
@@ -89,7 +89,13 @@ window.assDetalhes = id => {
     const el=$('#asFotos'); if(el) el.innerHTML=h||'<span class="muted">Fotos indisponíveis.</span>'; })(); }
   if($('#asCan')) $('#asCan').onclick=()=>confirmar('Cancelar esta solicitação? O link deixa de funcionar.', async()=>{
     const ev=(a.eventos||[]).concat([{t:new Date().toISOString(),e:'cancelado'}]);
-    await q(sb.from('assinaturas').update({status:'cancelado',eventos:ev}).eq('id',a.id)); Object.assign(a,{status:'cancelado',eventos:ev}); fecharModal(); toast('Solicitação cancelada.'); render(); }, 'Cancelar solicitação');
+    // só cancela se ainda estiver pendente: se o cliente assinou enquanto a tela estava aberta, nada é sobrescrito
+    const {data:atual}=await sb.from('assinaturas').select('*').eq('id',a.id).maybeSingle();
+    if(atual && atual.status!=='pendente'){ Object.assign(a,atual); fecharModal(); toast('Esta solicitação não está mais pendente (já foi assinada ou alterada). Nada foi cancelado.'); render(); return; }
+    const ev2=((atual||a).eventos||[]).concat([{t:new Date().toISOString(),e:'cancelado'}]);
+    const r=await q(sb.from('assinaturas').update({status:'cancelado',eventos:ev2}).eq('id',a.id).eq('status','pendente').select());
+    if(!r.length){ fecharModal(); toast('Esta solicitação não está mais pendente. Nada foi cancelado.'); return; }
+    Object.assign(a,r[0]); fecharModal(); toast('Solicitação cancelada.'); render(); }, 'Cancelar solicitação');
   if($('#asDel')) $('#asDel').onclick=()=>confirmar('Excluir a solicitação e os arquivos (original e assinado)? Isso não pode ser desfeito.', async()=>{
     const arqs=[a.arquivo_original,a.arquivo_assinado,...Object.values(a.evidencias?.fotos||{})].filter(Boolean); if(arqs.length) await sb.storage.from('assinaturas').remove(arqs);
     await q(sb.from('assinaturas').delete().eq('id',a.id)); S.assinaturas=S.assinaturas.filter(x=>x.id!==a.id); fecharModal(); toast('Excluída.'); render(); });
