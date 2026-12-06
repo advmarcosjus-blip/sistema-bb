@@ -331,7 +331,7 @@ const pillCtr = k => { const [t,c]=SIT_CTR[k.situacao||'ativo']||SIT_CTR.ativo; 
    O objeto completo do contrato vai nas observações do lançamento. */
 function descCurtaContrato(objeto, numProc){
   let s=String(objeto||'').replace(/\s+/g,' ').trim().replace(/[.;]$/,'');
-  s=s.replace(/^(o |a )?(ajuizamento|propositura|patroc[ií]nio|acompanhamento|atua[cç][aã]o|representa[cç][aã]o|defesa|presta[cç][aã]o de servi[cç]os(?: advocat[ií]cios| jur[ií]dicos)?)(?: judicial| jur[ií]dic[ao])?(?: de| da| do| na| no| em| dos| das| nos| nas)?\s+/i,'');
+  s=s.replace(/^(?:para |com vistas (?:a|ao|à) )?(o |a )?(ajuizamento|propositura|patroc[ií]nio|acompanhamento|atua[cç][aã]o|representa[cç][aã]o|defesa|presta[cç][aã]o de servi[cç]os(?: advocat[ií]cios| jur[ií]dicos)?)(?: judicial| jur[ií]dic[ao])?(?: de| da| do| na| no| em| dos| das| nos| nas)?\s+/i,'');
   const corte=s.search(/,|;| em face | contra | perante | em raz[aã]o | visando | objetivando | com pedido | para que | a fim de /i);
   let c=(corte>0?s.slice(0,corte):s).trim();
   const sigla=(String(objeto||'').match(/\b(TJ[A-Z]{2}|TRF-?\d|TRT-?\d{1,2}|TRE-?[A-Z]{2}|STJ|STF|TST|TSE)\b/)||[])[1];
@@ -357,7 +357,9 @@ VIEWS.p_contratos = () => {
       finCols=`<td class="num">${k.total?brl(k.total):''}</td><td class="num">${rec?brl(rec):'<span class="muted">—</span>'}</td><td class="num ${ab&&L.some(l=>!l.pago&&(l.vencimento||l.data)<hoje())?'neg':''}">${ab?brl(ab):'<span class="muted">—</span>'}</td>`; }
     return `<tr><td>${fdata(k.created_at.slice(0,10))}</td><td>${esc(k.numero||'')}</td><td>${pillCtr(k)}</td><td>${k.cliente_id?`<a href="#" onclick="event.preventDefault();abrirCliente('${k.cliente_id}')">${esc(nomeCli(k.cliente_id))}</a>`:''}<br><span class="muted" style="font-size:12px">${esc(k.modelo||'')}</span></td><td>${esc(k.dados?.objeto||'')}</td>${finCols}
     <td class="num" style="white-space:nowrap"><button class="btn sm" onclick="ctrArquivo('${k.id}',false)">Word</button> <button class="btn sm" onclick="ctrArquivo('${k.id}',true)">PDF</button> ${ed?`<button class="btn sm" onclick="ctrEditar('${k.id}')">Editar</button> <button class="btn sm" onclick="ctrReabrir('${k.id}')" title="Alterar cliente, processo, itens, valores, entrada, parcelas e forma de pagamento">Valores</button>`:''} ${ehDono()?`<button class="btn sm danger" onclick="ctrExcluir('${k.id}')">Excluir</button>`:''}</td></tr>`; }).join('');
-  $('#view').innerHTML = `<div class="row" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
+  $('#view').innerHTML = `${ehDono()&&descLongas().length?`<div class="card" style="margin-bottom:12px;background:#fffaf0;border:1px solid #f0d9a8"><b>${descLongas().length} lançamento(s) no financeiro estão com o objeto inteiro do contrato na descrição.</b>
+    <p class="muted" style="font-size:13px;margin:4px 0 8px">Dá para encurtar para só o nome da ação ou do serviço (e o nº do processo); o objeto completo vai para as observações do lançamento.</p><button class="btn sm pri" onclick="encurtarDescricoes()">Ver e encurtar</button></div>`:''}
+  <div class="row" style="margin-bottom:12px;gap:8px;flex-wrap:wrap">
     <input id="ctrB" placeholder="Buscar nº, cliente, objeto..." value="${esc(CTRF.busca)}" style="min-width:260px">
     ${[['','Todos',S.contratos.length],['ativo','Ativos',cont('ativo')],['suspenso','Suspensos',cont('suspenso')],['encerrado','Encerrados',cont('encerrado')]].map(([v,t,n])=>`<button class="btn sm ${CTRF.sit===v?'pri':''}" onclick="CTRF.sit='${v}';render()">${t} (${n})</button>`).join('')}
     ${fin?`<span class="grow"></span><span class="muted">Em aberto nos contratos listados: <b>${brl(abertoTot)}</b></span>`:''}</div>
@@ -365,8 +367,7 @@ VIEWS.p_contratos = () => {
   ${linhas||`<tr><td colspan="9" class="empty">Nenhum contrato.</td></tr>`}
   </tbody></table></div></div>
   <p class="muted" style="font-size:12.5px">Word abre o contrato para editar livremente ou imprimir. PDF sai pronto para imprimir. A qualificação do cliente é sempre puxada do cadastro atual.</p>
-  ${ehDono()&&descLongas().length?`<div class="card" style="margin-top:10px;background:#fffaf0;border:1px solid #f0d9a8"><b>${descLongas().length} lançamento(s) no financeiro estão com o objeto inteiro do contrato na descrição.</b>
-    <p class="muted" style="font-size:13px;margin:4px 0 8px">Dá para encurtar para só o nome da ação ou do serviço (e o nº do processo); o objeto completo vai para as observações do lançamento.</p><button class="btn sm pri" onclick="encurtarDescricoes()">Ver e encurtar</button></div>`:''}`;
+`;
   const b=$('#ctrB'); b.oninput=()=>{ CTRF.busca=b.value; clearTimeout(b._t); b._t=setTimeout(()=>{ render(); const n=$('#ctrB'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
 };
 // lançamentos antigos com o objeto inteiro na descrição ("Honorários <objeto>")
