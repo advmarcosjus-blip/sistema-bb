@@ -45,6 +45,41 @@ async function criarEventoPub(pub, nota){
   if(pub.evento_id && byId(S.eventos,pub.evento_id)){ await q(sb.from('eventos').update(row).eq('id',pub.evento_id)); Object.assign(byId(S.eventos,pub.evento_id),row); return {id:pub.evento_id, fim}; }
   const d=await q(sb.from('eventos').insert(row).select()); S.eventos.push(d[0]); return {id:d[0].id, fim};
 }
+let RPZ=0;
+// Revisão dos prazos lançados antes da regra nova (recesso até 20/01 e feriados forenses).
+// Só prazos em aberto, que ainda não venceram; o evento é refeito com a anotação preservada.
+function prazosDesatualizados(){
+  const h=hoje(), r=[];
+  for(const x of S.publicacoes||[]){
+    if(x.status!=='tratada' || !x.prazo_dias || !x.evento_id) continue;
+    const ev=byId(S.eventos,x.evento_id); if(!ev || ev.concluido) continue;
+    const c=prazoPub(x); if(!c) continue;
+    if(c.fim===x.data_fim && c.evento===ev.data) continue;
+    if((x.data_fim||'')<h && c.fim<h) continue;
+    r.push({x, ev, c});
+  }
+  return r.sort((a,b)=>a.c.fim.localeCompare(b.c.fim));
+}
+window.revisarPrazos = () => {
+  const L=prazosDesatualizados(); if(!L.length) return toast('Todos os prazos em aberto já estão pela regra atual.');
+  abrirModal(`<h3>Revisar prazos da agenda</h3>
+  <p class="muted" style="margin-top:-6px;font-size:13px">Estes prazos foram lançados antes da regra atual (contagem a partir de 21/01 depois do recesso e feriados forenses: Carnaval, Cinzas, Semana Santa, Corpus Christi e 08/12). Confira e aplique. Se você mudou a data de algum de propósito, desmarque.</p>
+  <div style="max-height:55vh;overflow:auto"><table><thead><tr><th></th><th>Processo</th><th>Prazo</th><th>Vencimento</th><th>Evento na agenda</th></tr></thead><tbody>
+  ${L.map(({x,ev,c},i)=>{ const p=byId(S.processos,x.processo_id); const muda=(a,b)=>a===b?isoBr(b):`<s class="muted">${isoBr(a)||'—'}</s> → <b>${isoBr(b)}</b>`;
+    return `<tr><td><input type="checkbox" class="rpSel" data-i="${i}" checked></td><td>${esc(p?nomeCli(p.cliente_id):'')}<div class="muted" style="font-size:12px">${esc(x.numero||'')} · disp. ${isoBr(x.data_disp)}</div></td><td>${x.prazo_dias} ${rotContagem(x)}</td><td>${muda(x.data_fim,c.fim)}</td><td>${muda(ev.data,c.evento)}</td></tr>`; }).join('')}
+  </tbody></table></div>
+  <div class="err" id="rpErr"></div>
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Agora não</button><button class="btn pri" id="rpOk">Aplicar nos marcados</button></div>`,{medio:true});
+  $('#rpOk').onclick = async () => {
+    const sel=[...document.querySelectorAll('.rpSel')].filter(b=>b.checked).map(b=>L[+b.dataset.i]);
+    if(!sel.length){ $('#rpErr').textContent='Marque pelo menos um prazo.'; return; }
+    $('#rpOk').disabled=true; let ok=0;
+    try{
+      for(const {x} of sel){ const e=await criarEventoPub(x); await q(sb.from('publicacoes').update({data_fim:e.fim}).eq('id',x.id)); x.data_fim=e.fim; ok++; }
+      toast(`${ok} prazo(s) atualizado(s) na agenda.`); modalSujo=false; fecharModal(); render();
+    } catch(e){ $('#rpErr').textContent=`${ok} atualizado(s); erro no seguinte: ${e.message||e}`; $('#rpOk').disabled=false; }
+  };
+};
 // A busca no DJEN é feita pelo servidor (função "publicacoes"), a mesma que roda todo dia às 7h.
 // Aqui só pedimos a busca (período e aba opcionais) e recarregamos a lista.
 window.buscarPublicacoes = async (silencioso=false, per=null) => {
@@ -111,6 +146,7 @@ VIEWS.p_publicacoes = () => {
   $('#view').innerHTML = `<div class="seg" style="margin-bottom:12px">${[['minha','Minhas publicações',n.minha],['cliente','Clientes e processos monitorados',n.cliente],['outro','Outros advogados',n.outro]].map(([k,t,c])=>`<button class="${PUBF.origem===k?'on':''}" onclick="PUBF.origem='${k}';VIEWS.p_publicacoes()">${t}${c?` <span class="pill ${k==='cliente'?'neg':'neu'}" style="font-size:11px;padding:0 6px">${c}</span>`:''}</button>`).join('')}</div>
   ${PUBF.origem==='cliente'?`<div class="card" style="margin-bottom:12px;font-size:13px;background:#f4f7fc">Publicações dos clientes (${S.clientes.filter(c=>c.monitorar_djen).length}) e processos (${S.processos.filter(c=>c.monitorar_djen).length}) marcados com <b>Monitorar publicações</b> no cadastro. Não lançam prazo na agenda. <b>⚠ Sem advogado</b>: a comunicação foi dirigida ao cliente sem advogado vinculado. <label class="chk" style="display:inline-flex;margin:0 0 0 10px"><input type="checkbox" ${PUBF.alerta?'checked':''} onchange="PUBF.alerta=this.checked;VIEWS.p_publicacoes()"> Só editais e sem advogado</label></div>`:''}
   ${PUBF.origem==='outro'?`<div class="card" style="margin-bottom:12px;font-size:13px;background:#f4f7fc">Publicações das OABs e nomes de <b>outros advogados</b> cadastrados em Monitoramento. O prazo é calculado, mas <b>não</b> é lançado na agenda.</div>`:''}
+  ${PUBF.origem==='minha'&&pode('agenda','editar')&&(RPZ=prazosDesatualizados().length)?`<div class="card" style="margin-bottom:12px;font-size:13px;background:#fff6e5;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span>⚠ <b>${RPZ} prazo(s)</b> em aberto na agenda foram calculados pela regra antiga (recesso e feriados forenses).</span><button class="btn sm pri" onclick="revisarPrazos()">Revisar prazos</button></div>`:''}
   <div class="filters">
     <div class="seg">${[['nova','Novas ('+n.nova+')'],['tratada','Tratadas'],['ignorada','Ignoradas'],['','Todas']].map(([k,v])=>`<button class="${PUBF.status===k?'on':''}" onclick="PUBF.status='${k}';VIEWS.p_publicacoes()">${v}</button>`).join('')}</div>
     <input id="pbB" placeholder="Buscar nº, cliente, texto..." value="${esc(PUBF.busca)}" style="min-width:220px">
