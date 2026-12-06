@@ -342,7 +342,8 @@ function descCurtaContrato(objeto, numProc){
 }
 window.descCurtaContrato=descCurtaContrato;
 const obsContrato = (num, objeto) => 'Contrato nº '+(num||'') + (objeto?'\nObjeto: '+String(objeto).replace(/\s+/g,' ').trim():'');
-const lancsDoContrato = k => (S.lanc||[]).filter(l=>l.contrato_id===k.id || (!l.contrato_id && k.numero && (l.obs==='Contrato nº '+k.numero || String(l.obs||'').startsWith('Contrato nº '+k.numero+'\n')) && l.cliente_id===k.cliente_id));
+// só as receitas (honorários): a taxa do cartão é despesa ligada ao contrato e não entra em recebido/em aberto
+const lancsDoContrato = k => (S.lanc||[]).filter(l=>l.tipo!=='despesa').filter(l=>l.contrato_id===k.id || (!l.contrato_id && k.numero && (l.obs==='Contrato nº '+k.numero || String(l.obs||'').startsWith('Contrato nº '+k.numero+'\n')) && l.cliente_id===k.cliente_id));
 let CTRF={sit:'',busca:''};
 VIEWS.p_contratos = () => {
   const ed=pode('contratos','gerar'), fin=verFin();
