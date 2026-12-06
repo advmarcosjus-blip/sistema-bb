@@ -48,6 +48,7 @@ VIEWS.p_config = () => {
       <div class="card"><h3>Polos do cliente</h3><p class="muted" style="font-size:13px;margin:0 0 8px">Um por linha. Sugestões no cadastro do processo.</p>
         <textarea id="cfgPolos" rows="10" style="width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:#fff">${esc(POLOS.join('\n'))}</textarea></div>
     </div>
+    ${window.odCardConfig?odCardConfig():''}
     <div class="row"><button class="btn pri" id="cfgSalvar" ${CFG_OK?'':'disabled'}>Salvar configurações</button><button class="btn" id="cfgPadrao">Voltar ao padrão</button><span class="err" id="cfgErr" style="margin:0"></span></div>`;
     const ler = () => document.querySelectorAll('#cfgTipos tr').forEach(tr=>{ const x=tipos[tr.dataset.i];
       x.t=tr.querySelector('.cfgNome').value.trim(); x.cor=tr.querySelector('.cfgCor').value; const a=tr.querySelector('.cfgAtivo'); if(a) x.oculto=!a.checked; else delete x.oculto; });
@@ -60,13 +61,13 @@ VIEWS.p_config = () => {
       let k=slugTipo(t), n=2; while(tipos.some(x=>x.k===k)) k=slugTipo(t)+'_'+(n++);
       tipos.push({k, t, cor:'#6a4c93', novo:true}); desenhar(); };
     $('#cfgAdd').onclick=add; $('#cfgNovo').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); add(); } };
-    $('#cfgPadrao').onclick=()=>confirmar('Voltar todas as listas ao padrão do sistema? Os tipos criados por você deixam de aparecer na lista (os compromissos já cadastrados continuam).', async()=>{ await salvar(JSON.parse(JSON.stringify(CFG_PADRAO))); });
+    $('#cfgPadrao').onclick=()=>confirmar('Voltar todas as listas ao padrão do sistema? Os tipos criados por você deixam de aparecer na lista (os compromissos já cadastrados continuam).', async()=>{ await salvar({...JSON.parse(JSON.stringify(CFG_PADRAO)), ...(CFG.onedrive?{onedrive:CFG.onedrive}:{})}); });
     $('#cfgSalvar').onclick=async()=>{ ler();
       if(tipos.some(x=>!x.t)){ $('#cfgErr').textContent='Todo tipo precisa de um nome.'; return; }
       const linhas = id => [...new Set($(id).value.split('\n').map(s=>s.trim()).filter(Boolean))];
       const sis=linhas('#cfgSis'), pol=linhas('#cfgPolos');
       if(!sis.length || !pol.length){ $('#cfgErr').textContent='As listas não podem ficar vazias.'; return; }
-      await salvar({...CFG, tipos_ev:tipos.map(({novo,...x})=>x), sistemas:sis, polos:pol}); };
+      await salvar({...CFG, tipos_ev:tipos.map(({novo,...x})=>x), sistemas:sis, polos:pol, ...(window.odLerConfig&&$('#odCfgCli')?{onedrive:odLerConfig()}:{})}); };
   };
   const salvar = async novo => {
     const r = await sb.from('escritorio').update({config:novo}).eq('id',1).select('config');

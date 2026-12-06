@@ -188,6 +188,7 @@ async function iniciar(){
   if(window.carregarConfig) await carregarConfig();
   if(S.area==='proc') S.view=S.viewProc;
   render();
+  if(window.odAposIniciar) odAposIniciar();
 }
 
 /* ================= DADOS ================= */

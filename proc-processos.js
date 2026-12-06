@@ -129,7 +129,7 @@ VIEWS.p_processo = () => {
   const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
   const inval=p.numero&&!validarCNJ(p.numero);
   const campo=(r,v)=>v?`<div class="list-item"><span class="muted" style="width:150px">${r}</span><span class="grow">${v}</span></div>`:'';
-  const abas={dados:'Dados', andamentos:`Andamentos (${A.length})`}; if(pode('agenda','ver')) abas.agenda=`Agenda (${E.filter(e=>!e.concluido).length})`; if(verFin()) abas.financeiro='Financeiro';
+  const abas={dados:'Dados', andamentos:`Andamentos (${A.length})`}; if(pode('agenda','ver')) abas.agenda=`Agenda (${E.filter(e=>!e.concluido).length})`; if(verFin()) abas.financeiro='Financeiro'; if(ehDono() && window.odAbaProcesso) abas.arquivos='Arquivos';
   if(!abas[S.procAba]) S.procAba='dados';
   let corpo='';
   if(S.procAba==='dados') corpo = `<div class="card">
@@ -155,6 +155,7 @@ VIEWS.p_processo = () => {
       <div class="kpi"><div class="lbl">Custas e despesas</div><div class="val">${brl(sum(L.filter(l=>l.tipo==='despesa')))}</div></div></div>
       ${L.length?(ehDono()?tabelaLanc(L.sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data))):tabelaFinLeitura(L)):'<div class="empty">Nenhum lançamento vinculado a este processo.</div>'}
       ${ehDono()?`<div class="row" style="margin-top:10px"><span class="grow"></span><button class="btn sm" onclick="S.escopo='escritorio';formLanc(null,{tipo:'receita',natureza_honorario:'contratual',cliente_id:'${p.cliente_id||''}',processo_id:'${p.id}'})">+ Honorário</button> <button class="btn sm" title="Honorários de sucumbência: quem paga é a parte contrária" onclick="S.escopo='escritorio';formLanc(null,{tipo:'receita',natureza_honorario:'sucumbencia',cliente_id:'${p.cliente_id||''}',processo_id:'${p.id}'})">+ Sucumbência</button> <button class="btn sm" onclick="S.escopo='escritorio';formLanc(null,{tipo:'despesa',reembolsavel:true,cliente_id:'${p.cliente_id||''}',processo_id:'${p.id}'})">+ Custa</button></div>`:''}</div>`;
+  if(S.procAba==='arquivos') corpo = '<div class="card" id="odArq"><span class="muted">Abrindo o OneDrive...</span></div>';
   $('#view').innerHTML = `
   <div class="filters"><button class="btn" onclick="S.view='p_processos';render()">‹ Processos</button><span class="grow"></span>
     ${pode('processos','editar')?`<button class="btn" onclick="formProcesso('${p.id}')">Editar</button>`:''}
@@ -163,6 +164,7 @@ VIEWS.p_processo = () => {
   <div class="card" style="margin-bottom:14px"><div class="row"><span class="grow"><span class="muted">${esc(p.numero||'sem número')}</span><br><b style="font-size:17px">${esc(p.acao||'Processo')}</b><br><span class="muted">${esc(c?.nome||'')}${p.parte_contraria?' x '+esc(p.parte_contraria):''}</span></span>${p.monitorar_djen?'<span class="pill mon" title="Publicações buscadas todo dia no DJEN">monitorado</span> ':''}${pillApenso(p)} ${pillStatus(p.status)}</div>${PR?`<div style="margin-top:8px;padding:7px 10px;background:#eef2fa;border-radius:7px;font-size:13.5px">Apensado ao processo ${linkProc(PR)}</div>`:''}</div>
   <div class="seg" style="margin-bottom:14px">${Object.entries(abas).map(([k,v])=>`<button class="${S.procAba===k?'on':''}" onclick="S.procAba='${k}';VIEWS.p_processo()">${v}</button>`).join('')}</div>
   ${corpo}`;
+  if(S.procAba==='arquivos') odAbaProcesso(p);
 };
 
 window.formProcesso = (id, pre={}) => {

@@ -72,7 +72,7 @@ window.assEnviar = id => {
 
 window.assDetalhes = id => {
   const a=byId(S.assinaturas,id), st=assStatus(a), cli=byId(S.clientes,a.cliente_id);
-  const nomeEv={criado:'Enviado para assinatura',visualizou:'Signatário abriu o documento',tentativa_recusada:'Tentativa recusada',assinou:'Assinado',cancelado:'Cancelado'};
+  const nomeEv={criado:'Enviado para assinatura',visualizou:'Signatário abriu o documento',tentativa_recusada:'Tentativa recusada',assinou:'Assinado',cancelado:'Cancelado',onedrive:'Copiado para o OneDrive'};
   abrirModal(`<h3>${esc(a.titulo)}</h3>
     <p><span class="pill ${ASS_ST[st][1]}">${ASS_ST[st][0]}</span> · código <b style="font-family:monospace">${a.codigo}</b>${cli?` · ${esc(nomeCliExib(cli))}`:''}</p>
     <p class="muted" style="font-size:13px">Signatário: ${esc(a.signatario_nome)}${a.signatario_contato?' · '+esc(a.signatario_contato):''} · válido até ${new Date(a.expira_em).toLocaleDateString('pt-BR')}</p>
