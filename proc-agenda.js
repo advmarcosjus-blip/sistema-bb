@@ -64,7 +64,7 @@ VIEWS.p_agenda = () => {
     <input id="agB" placeholder="Buscar na agenda..." value="${esc(AG.busca)}" style="min-width:200px">
     <button class="btn" onclick="cfgLembretes()" title="E-mail, notificação no celular/computador e WhatsApp">🔔 Lembretes</button><button class="btn" onclick="exportarIcs()" title="Arquivo para importar no Google Agenda, Outlook ou celular">Exportar para Google / Outlook</button></div>
   ${caixaFiltros('agenda', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
-    <div class="seg"><button class="${!AG.tipo?'on':''}" onclick="AG.tipo='';VIEWS.p_agenda()">Tudo</button>${Object.entries(TIPOS_EV).map(([k,v])=>`<button class="${AG.tipo===k?'on':''}" onclick="AG.tipo='${k}';VIEWS.p_agenda()"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COR_EV[k]};margin-right:4px"></span>${v}</button>`).join('')}</div>
+    <div class="seg"><button class="${!AG.tipo?'on':''}" onclick="AG.tipo='';VIEWS.p_agenda()">Tudo</button>${Object.entries(TIPOS_EV).map(([k,v])=>`<button class="${AG.tipo===k?'on':''}" onclick="AG.tipo='${k}';VIEWS.p_agenda()"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COR_EV[k]};margin-right:4px"></span>${esc(v)}</button>`).join('')}</div>
     <select id="agP"><option value="">Todos os processos</option>${procs.map(p=>`<option value="${p.id}" ${AG.proc===p.id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.numero||p.acao||'')}</option>`).join('')}</select>
     <label class="chk" style="margin:0"><input type="checkbox" ${AG.concluidos?'checked':''} onchange="AG.concluidos=this.checked;VIEWS.p_agenda()"> Mostrar concluídos</label></div></div>`, nF)}
   ${corpo}`;
@@ -76,7 +76,7 @@ function googleLink(e){
   const p=byId(S.processos,e.processo_id), d=e.data.replace(/-/g,'');
   let dates; if(e.hora){ const [hh,mm]=e.hora.slice(0,5).split(':').map(Number); const fim=new Date(2000,0,1,hh+1,mm); dates=`${d}T${e.hora.slice(0,5).replace(':','')}00/${d}T${String(fim.getHours()).padStart(2,'0')}${String(fim.getMinutes()).padStart(2,'0')}00`; }
   else { dates=`${d}/${addDias(e.data,1).replace(/-/g,'')}`; }
-  const det=[TIPOS_EV[e.tipo], p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', textoPuro(e.descricao)].filter(Boolean).join('\n');
+  const det=[nomeTipoEv(e.tipo), p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', textoPuro(e.descricao)].filter(Boolean).join('\n');
   return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(e.titulo)+'&dates='+dates+'&ctz=America/Sao_Paulo&details='+encodeURIComponent(det)+(e.local?'&location='+encodeURIComponent(e.local):'');
 }
 window.exportarIcs = () => {
@@ -88,7 +88,7 @@ window.exportarIcs = () => {
     linhas.push('BEGIN:VEVENT','UID:'+e.id+'@financas-bb','DTSTAMP:'+stamp);
     if(e.hora){ const [hh,mm]=e.hora.slice(0,5).split(':').map(Number), fim=new Date(2000,0,1,hh+1,mm); linhas.push('DTSTART;TZID=America/Sao_Paulo:'+d+'T'+e.hora.slice(0,5).replace(':','')+'00','DTEND;TZID=America/Sao_Paulo:'+d+'T'+String(fim.getHours()).padStart(2,'0')+String(fim.getMinutes()).padStart(2,'0')+'00'); }
     else linhas.push('DTSTART;VALUE=DATE:'+d,'DTEND;VALUE=DATE:'+addDias(e.data,1).replace(/-/g,''));
-    linhas.push('SUMMARY:'+escI((TIPOS_EV[e.tipo]?TIPOS_EV[e.tipo]+': ':'')+e.titulo), 'DESCRIPTION:'+escI([p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', textoPuro(e.descricao)].filter(Boolean).join('\n')));
+    linhas.push('SUMMARY:'+escI((nomeTipoEv(e.tipo)?nomeTipoEv(e.tipo)+': ':'')+e.titulo), 'DESCRIPTION:'+escI([p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', textoPuro(e.descricao)].filter(Boolean).join('\n')));
     if(e.local) linhas.push('LOCATION:'+escI(e.local));
     linhas.push('END:VEVENT'); });
   linhas.push('END:VCALENDAR');
@@ -151,7 +151,7 @@ window.formEvento = (id, pre={}) => {
   const procs = S.processos.filter(p=>!['arquivado','encerrado'].includes(p.status)||p.id===e.processo_id).sort((a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)));
   abrirModal(`<h3>${id?'Editar':'Novo'} compromisso${e.concluido?' <span class="pill ok" style="font-size:12px;vertical-align:middle">Concluído</span>':''}</h3>
   <div class="fgrid">
-    <label class="f"><span>Tipo</span><select id="eTipo">${Object.entries(TIPOS_EV).map(([k,v])=>`<option value="${k}" ${e.tipo===k?'selected':''}>${v}</option>`).join('')}</select></label>
+    <label class="f"><span>Tipo</span><select id="eTipo">${Object.entries(TIPOS_EV).concat(e.tipo&&!TIPOS_EV[e.tipo]?[[e.tipo,nomeTipoEv(e.tipo)]]:[]).map(([k,v])=>`<option value="${esc(k)}" ${e.tipo===k?'selected':''}>${esc(v)}</option>`).join('')}</select></label>
     <label class="f"><span>Processo</span><select id="eProc"><option value="">— nenhum —</option>${procs.map(p=>`<option value="${p.id}" ${p.id===e.processo_id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.numero||'sem nº')}${p.acao?' · '+esc(p.acao):''}</option>`).join('')}</select></label>
     <label class="f s2 ${e.processo_id?'':'hidden'}" id="eNumW"><span>Nº do processo</span><button type="button" id="eNum" class="btn" title="Clique para copiar" style="width:100%;justify-content:space-between;display:flex;font-family:ui-monospace,Consolas,monospace;font-size:14px;background:#f4f7fc"><span id="eNumT"></span><span class="muted" id="eNumC" style="font-family:system-ui;font-size:12px">📋 copiar</span></button></label>
     <label class="f s2"><span>Título</span><input id="eTit" value="${esc(e.titulo)}" placeholder="Ex.: Apresentar contrarrazões"></label>

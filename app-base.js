@@ -185,6 +185,7 @@ async function iniciar(){
     await Promise.all([ carregar().then(semearCategorias), (async()=>{ await carregarPrefs(); if(window.carregarProc) await carregarProc(); })() ]);
   }
   if(S.papel!=='dono'){ await carregarPrefs(); if(window.carregarProc) await carregarProc(); }
+  if(window.carregarConfig) await carregarConfig();
   if(S.area==='proc') S.view=S.viewProc;
   render();
 }

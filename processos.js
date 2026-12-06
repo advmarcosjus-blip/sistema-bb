@@ -20,6 +20,7 @@ window.NAV_PROC = [
   {id:'p_modelos', t:'Modelos', perm:['modelos','gerenciar']},
   {sep:'Administração', perm:['admin','x']},
   {id:'p_usuarios', t:'Usuários', perm:['admin','x']},
+  {id:'p_config', t:'Configurações', perm:['admin','x']},
 ];
 window.PROC_PAI = { p_cliente:'p_clientes', p_processo:'p_processos' };
 
@@ -200,7 +201,7 @@ CUSTOM.proc = {
       <label class="f"><span>Sistema</span><select id="ciSis"><option value="">Todos</option>${SISTEMAS.map(x=>`<option ${c.sistema===x?'selected':''}>${x}</option>`).join('')}</select></label>
       <label class="f"><span>Sem andamento há</span><select id="ciSem"><option value="">Qualquer</option>${[30,60,90,180,365].map(d=>`<option value="${d}" ${String(c.semAnd)===String(d)?'selected':''}>${d}+ dias</option>`).join('')}</select></label></div></div>
     <div class="s2" id="ciEv"><div class="fgrid">
-      <label class="f"><span>Tipo</span><select id="ciEvT"><option value="">Todos</option>${Object.entries(TIPOS_EV).map(([k,v])=>`<option value="${k}" ${c.evTipo===k?'selected':''}>${v}</option>`).join('')}</select></label>
+      <label class="f"><span>Tipo</span><select id="ciEvT"><option value="">Todos</option>${Object.entries(TIPOS_EV).map(([k,v])=>`<option value="${k}" ${c.evTipo===k?'selected':''}>${esc(v)}</option>`).join('')}</select></label>
       <label class="f"><span>Quando</span><select id="ciJan">${Object.entries(JANELA).map(([k,v])=>`<option value="${k}" ${(c.janela||'pend')===k?'selected':''}>${v}</option>`).join('')}</select></label></div></div>
     <div class="s2" id="ciCli"><div class="fgrid">
       <label class="f"><span>Situação</span><select id="ciAt"><option value="1">Ativos</option><option value="0" ${c.ativo==='0'?'selected':''}>Inativos</option><option value="" ${c.ativo===''?'selected':''}>Todos</option></select></label>
@@ -222,7 +223,7 @@ CUSTOM.proc = {
 function itemEvento(e){
   const st=evStatus(e), p=byId(S.processos,e.processo_id);
   return `<div class="list-item"><input type="checkbox" ${e.concluido?'checked':''} ${pode('agenda','editar')?'':'disabled'} title="Concluído" onchange="concluirComConfirma('${e.id}',this)">
-    <span class="grow" style="cursor:pointer" onclick="${pode('agenda','editar')?`formEvento('${e.id}')`:''}"><b>${esc(e.titulo)}</b> <span class="pill" style="background:${(COR_EV[e.tipo]||'#5f6670')}22;color:${e.tipo==='prazo'?'#8a6500':(COR_EV[e.tipo]||'#5f6670')};border:1px solid ${(COR_EV[e.tipo]||'#5f6670')}66">${TIPOS_EV[e.tipo]||e.tipo}</span><br>
+    <span class="grow" style="cursor:pointer" onclick="${pode('agenda','editar')?`formEvento('${e.id}')`:''}"><b>${esc(e.titulo)}</b> <span class="pill" style="background:${(COR_EV[e.tipo]||'#5f6670')}22;color:${e.tipo==='prazo'?'#8a6500':(COR_EV[e.tipo]||'#5f6670')};border:1px solid ${(COR_EV[e.tipo]||'#5f6670')}66">${esc(nomeTipoEv(e.tipo))}</span><br>
     <span class="muted">${fdata(e.data)}${e.hora?' às '+e.hora.slice(0,5):''}${p?' · '+esc(p.numero||p.acao||''):''}${(e.cliente_id||p?.cliente_id)?' · '+esc(nomeCli(e.cliente_id||p.cliente_id)):''}</span></span>
     <span class="pill ${st.cls}">${st.t}</span></div>`;
 }

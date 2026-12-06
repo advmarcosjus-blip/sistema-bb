@@ -175,9 +175,9 @@ window.formProcesso = (id, pre={}) => {
     <label class="f"><span>Número (CNJ)</span><input id="xNum" value="${esc(p.numero||'')}" placeholder="0000000-00.0000.0.00.0000"></label>
     <label class="f"><span>Situação</span><select id="xSt">${Object.entries(STATUS_PROC).map(([k,v])=>`<option value="${k}" ${p.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <label class="f s2"><span>Ação / classe</span><input id="xAcao" value="${esc(p.acao||p.descricao||'')}" placeholder="Ex.: Ação de alimentos"></label>
-    <label class="f"><span>Polo do cliente</span><input id="xPolo" value="${esc(p.polo||'')}" list="dlPolo"><datalist id="dlPolo">${POLOS.map(x=>`<option value="${x}">`).join('')}</datalist></label>
+    <label class="f"><span>Polo do cliente</span><input id="xPolo" value="${esc(p.polo||'')}" list="dlPolo"><datalist id="dlPolo">${POLOS.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
     <label class="f"><span>Parte contrária</span><input id="xParte" value="${esc(p.parte_contraria||'')}"></label>
-    <label class="f"><span>Sistema</span><select id="xSis">${SISTEMAS.map(x=>`<option ${p.sistema===x?'selected':''}>${x}</option>`).join('')}</select></label>
+    <label class="f"><span>Sistema</span><select id="xSis">${SISTEMAS.concat(p.sistema&&!SISTEMAS.includes(p.sistema)?[p.sistema]:[]).map(x=>`<option ${p.sistema===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
     <label class="f"><span>Tribunal</span><input id="xTrib" value="${esc(p.tribunal||'')}" list="dlTrib"><datalist id="dlTrib"><option value="TJMG"><option value="TRT3"><option value="TRF6"><option value="STJ"><option value="TJPA"><option value="TJSC"></datalist></label>
     <label class="f"><span>Comarca</span><input id="xCom" value="${esc(p.comarca||'')}" list="dlCom"><datalist id="dlCom">${comarcas.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
     <label class="f"><span>Juízo / vara</span><input id="xVara" value="${esc(p.vara||'')}" list="dlVara"><datalist id="dlVara">${varas.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
