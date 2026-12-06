@@ -12,8 +12,29 @@ const f = nome => vm.runInContext(nome, ctx);
 const calcPrazo = f('calcPrazo'), feriados = f('feriados'), proxUtilBanco = f('proxUtilBanco'), extrairPrazo = f('extrairPrazo'), ehCriminal = f('ehCriminal');
 const so = o => ({ fim: o.fim, evento: o.evento });
 
-test('dias úteis: 5 dias, disponibilizado numa quinta', () => {
-  assert.deepEqual(so(calcPrazo('2026-12-03', 5)), { fim: '2026-12-11', evento: '2026-12-10' });
+test('dias úteis: 5 dias, disponibilizado numa quinta (08/12, Dia da Justiça, no meio)', () => {
+  assert.deepEqual(so(calcPrazo('2026-12-03', 5)), { fim: '2026-12-14', evento: '2026-12-11' });
+});
+
+test('disponibilizado durante o recesso: o prazo começa a contar em 21/01', () => {
+  const r = calcPrazo('2027-01-12', 15);
+  assert.equal(r.publicacao, '2027-01-13');
+  assert.equal(r.inicio, '2027-01-21');
+  assert.equal(r.fim, '2027-02-15'); // Carnaval e Quarta de Cinzas (08 a 10/02/2027) no meio
+  assert.equal(calcPrazo('2026-12-18', 1).fim, '2027-01-21');
+  assert.equal(calcPrazo('2027-01-12', 10, true).inicio, '2027-01-21');
+});
+
+test('feriados forenses: Carnaval, Cinzas, Quinta Santa, Corpus Christi e 08/12', () => {
+  const f = vm.runInContext('feriadosForenses', ctx)(2027);
+  for (const d of ['2027-02-08', '2027-02-09', '2027-02-10', '2027-03-25', '2027-03-26', '2027-05-27', '2027-12-08']) assert.ok(f.has(d), d);
+  assert.equal(vm.runInContext('nomeFeriado', ctx)('2027-05-27'), 'Corpus Christi');
+  assert.equal(so(calcPrazo('2027-05-21', 5)).fim, '2027-06-01');
+});
+
+test('prazo em horas, meses ou anos não vira dias', () => {
+  assert.equal(extrairPrazo('no prazo de 48 (quarenta e oito) horas'), null);
+  assert.equal(extrairPrazo('no prazo de 1 (um) ano'), null);
 });
 
 test('dias úteis: atravessa o recesso de 20/12 a 20/01', () => {
@@ -28,11 +49,11 @@ test('dias corridos com réu preso/urgente: corre no recesso', () => {
   assert.deepEqual(so(calcPrazo('2026-12-10', 10, true, true)), { fim: '2026-12-23', evento: '2026-12-22' });
 });
 
-test('dias corridos: começa no 1º dia útil após a publicação (Sexta-feira Santa no meio)', () => {
+test('dias corridos: começa no 1º dia útil após a publicação (Quinta e Sexta-feira Santa no meio)', () => {
   const r = calcPrazo('2026-04-01', 5, true);
-  assert.equal(r.publicacao, '2026-04-02');
-  assert.equal(r.inicio, '2026-04-06');
-  assert.equal(r.fim, '2026-04-10');
+  assert.equal(r.publicacao, '2026-04-06');
+  assert.equal(r.inicio, '2026-04-07');
+  assert.equal(r.fim, '2026-04-13'); // termina no sábado 11/04 e prorroga para segunda
 });
 
 test('evento sempre cai 1 dia útil antes do vencimento', () => {

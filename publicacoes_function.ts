@@ -15,16 +15,20 @@ const hojeSP = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_P
 function pascoa(y: number) { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1; return new Date(Date.UTC(y, mes - 1, dia, 12)); }
 const _fer: Record<number, Set<string>> = {};
 function feriados(y: number) { if (_fer[y]) return _fer[y]; const s = new Set(["01-01", "04-21", "05-01", "09-07", "10-12", "11-02", "11-15", "11-20", "12-25"].map((x) => y + "-" + x)); const p = pascoa(y); p.setUTCDate(p.getUTCDate() - 2); s.add(iso(p)); return (_fer[y] = s); }
+const _ferF: Record<number, Set<string>> = {};
+function feriadosForenses(y: number) { if (_ferF[y]) return _ferF[y]; const s = new Set([...feriados(y), y + "-12-08"]); const p = pascoa(y);
+  for (const n of [-48, -47, -46, -3, 60]) { const d = new Date(p); d.setUTCDate(d.getUTCDate() + n); s.add(iso(d)); } return (_ferF[y] = s); }
 const recesso = (s: string) => { const md = s.slice(5); return md >= "12-20" || md <= "01-20"; };
-const diaUtilSemRecesso = (s: string) => { const w = new Date(s + "T12:00:00Z").getUTCDay(); return w !== 0 && w !== 6 && !feriados(+s.slice(0, 4)).has(s); };
+const diaUtilSemRecesso = (s: string) => { const w = new Date(s + "T12:00:00Z").getUTCDay(); return w !== 0 && w !== 6 && !feriadosForenses(+s.slice(0, 4)).has(s); };
 const diaUtil = (s: string) => diaUtilSemRecesso(s) && !recesso(s);
 const proxUtil = (s: string) => { let x = addDias(s, 1); while (!diaUtil(x)) x = addDias(x, 1); return x; };
 const antUtil = (s: string) => { let x = addDias(s, -1); while (!diaUtil(x)) x = addDias(x, -1); return x; };
+const proxUtilSemRecesso = (s: string) => { let x = addDias(s, 1); while (!diaUtilSemRecesso(x)) x = addDias(x, 1); return x; };
 function calcPrazo(disp: string, dias: number, corridos = false, urgente = false) {
-  if (!corridos) { const pub = proxUtil(disp); let fim = pub; for (let i = 0; i < dias; i++) fim = proxUtil(fim); return { fim, evento: antUtil(fim) }; }
+  if (!corridos) { let fim = proxUtil(proxUtilSemRecesso(disp)); for (let i = 1; i < dias; i++) fim = proxUtil(fim); return { fim, evento: antUtil(fim) }; }
   const util = (x: string) => diaUtilSemRecesso(x) && (urgente || !recesso(x));
   const prox = (x: string) => { let y = addDias(x, 1); while (!util(y)) y = addDias(y, 1); return y; };
-  let fim = prox(prox(disp)), n = 1;
+  let fim = prox(proxUtilSemRecesso(disp)), n = 1;
   while (n < dias) { fim = addDias(fim, 1); if (!urgente && recesso(fim)) continue; n++; }
   if (!util(fim)) fim = prox(fim);
   let evento = addDias(fim, -1); while (!util(evento)) evento = addDias(evento, -1);

@@ -22,6 +22,11 @@ window.agNav = dir => { const d=new Date(AG.ref+'T12:00');
 window.agModo = m => { AG.modo=m; lsSet(AG_KEY,m); VIEWS.p_agenda(); };
 window.agDia = iso => { AG.ref=iso; AG.modo='dia'; VIEWS.p_agenda(); };
 window.agNovo = iso => { if(pode('agenda','editar')) formEvento(null,{data:iso}); };
+// feriado forense ou recesso no dia (mesma lista usada no cálculo dos prazos)
+const marcaDia = (iso, curto) => { const f=window.nomeFeriado?nomeFeriado(iso):'';
+  if(f) return `<div title="Feriado: ${esc(f)} (não conta nos prazos)" style="font-size:10.5px;font-weight:600;color:#9a3412;background:#ffedd5;border-radius:4px;padding:1px 5px;margin:2px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🎌 ${esc(f)}</div>`;
+  if(window.ehRecesso && ehRecesso(iso)) return `<div title="Recesso forense de 20/12 a 20/01: prazos suspensos" style="font-size:10.5px;color:#6b7280;background:#f1f5f9;border-radius:4px;padding:1px 5px;margin:2px 0;white-space:nowrap">${curto?'recesso':'Recesso forense · prazos suspensos'}</div>`;
+  return ''; };
 VIEWS.p_agenda = () => {
   const E=agEventos(), h=hoje(), ref=new Date(AG.ref+'T12:00');
   let titulo='', corpo='';
@@ -32,18 +37,18 @@ VIEWS.p_agenda = () => {
     let cel=''; for(let i=0;i<42;i++){ const d=new Date(ini); d.setDate(ini.getDate()+i); const iso=isoDe(d), fora=d.getMonth()!==ref.getMonth(), ev=porDia(iso);
       if(i===35 && fora) break;
       cel+=`<div ondblclick="agNovo('${iso}')" style="min-height:96px;padding:4px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:${iso===h?'#fff8e1':fora?'#fafbfc':'#fff'};${iso===h?'box-shadow:inset 0 0 0 2px #f0c36d;':''}overflow:hidden">
-        <div style="font-size:12px;font-weight:600;cursor:pointer;${iso===h?'background:#1f5f8b;color:#fff;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center':fora?'color:#b0b5bc':''}" onclick="agDia('${iso}')">${d.getDate()}</div>
+        <div style="font-size:12px;font-weight:600;cursor:pointer;${iso===h?'background:#1f5f8b;color:#fff;border-radius:50%;width:22px;height:22px;display:flex;align-items:center;justify-content:center':fora?'color:#b0b5bc':''}" onclick="agDia('${iso}')">${d.getDate()}</div>${fora?'':marcaDia(iso,true)}
         ${ev.slice(0,4).map(chipEv).join('')}${ev.length>4?`<div class="muted" style="font-size:11px;cursor:pointer" onclick="agDia('${iso}')">+${ev.length-4} mais</div>`:''}</div>`; }
     corpo = `<div class="card" style="padding:0;overflow:hidden"><div style="display:grid;grid-template-columns:repeat(7,1fr);border-bottom:1px solid var(--line);background:#f6f7f9">${DIAS_SEM.map(d=>`<div style="padding:6px;font-size:12px;font-weight:600;color:var(--ink2);text-align:center">${d}</div>`).join('')}</div><div style="display:grid;grid-template-columns:repeat(7,1fr)">${cel}</div></div><p class="muted" style="font-size:12px">Clique no dia para ver o dia inteiro; clique duas vezes num dia para criar um compromisso.</p>`;
   } else if(AG.modo==='semana'){
     const ini=inicioSemana(AG.ref), dias=[...Array(7)].map((_,i)=>addDias(ini,i));
     titulo = fdata(dias[0])+' a '+fdata(dias[6]);
     corpo = `<div class="card" style="padding:0;overflow:auto"><div style="display:grid;grid-template-columns:repeat(7,minmax(130px,1fr))">${dias.map((iso,i)=>{ const ev=porDia(iso);
-      return `<div style="border-right:1px solid var(--line);min-height:60vh;${iso===h?'background:#fff8e1;box-shadow:inset 0 0 0 2px #f0c36d':''}" ondblclick="agNovo('${iso}')"><div style="padding:8px;border-bottom:1px solid var(--line);text-align:center;cursor:pointer;background:${iso===h?'#fdecb5':'#f6f7f9'}" onclick="agDia('${iso}')"><div style="font-size:12px;color:var(--ink2)">${DIAS_SEM[i]}</div><div style="font-size:20px;font-weight:700;${iso===h?'color:#1f5f8b':''}">${+iso.slice(8)}</div></div><div style="padding:4px">${ev.map(chipEv).join('')||''}</div></div>`; }).join('')}</div></div>`;
+      return `<div style="border-right:1px solid var(--line);min-height:60vh;${iso===h?'background:#fff8e1;box-shadow:inset 0 0 0 2px #f0c36d':''}" ondblclick="agNovo('${iso}')"><div style="padding:8px;border-bottom:1px solid var(--line);text-align:center;cursor:pointer;background:${iso===h?'#fdecb5':'#f6f7f9'}" onclick="agDia('${iso}')"><div style="font-size:12px;color:var(--ink2)">${DIAS_SEM[i]}</div><div style="font-size:20px;font-weight:700;${iso===h?'color:#1f5f8b':''}">${+iso.slice(8)}</div></div><div style="padding:4px">${marcaDia(iso,true)}${ev.map(chipEv).join('')||''}</div></div>`; }).join('')}</div></div>`;
   } else if(AG.modo==='dia'){
     const ev=porDia(AG.ref); titulo = DIAS_SEM[ref.getDay()]+', '+fdata(AG.ref);
     const sem=ev.filter(e=>!e.hora), com=ev.filter(e=>e.hora);
-    corpo = `<div class="card">${sem.length?`<h3>Dia todo / sem horário</h3>${sem.map(itemEvento).join('')}`:''}
+    corpo = `<div class="card">${marcaDia(AG.ref)?`<div style="margin-bottom:10px;max-width:420px">${marcaDia(AG.ref)}</div>`:''}${sem.length?`<h3>Dia todo / sem horário</h3>${sem.map(itemEvento).join('')}`:''}
       ${com.length?`<h3 style="${sem.length?'margin-top:14px':''}">Com horário</h3>${com.map(itemEvento).join('')}`:''}
       ${!ev.length?'<div class="empty">Nada neste dia.</div>':''}
       ${pode('agenda','editar')?`<div style="margin-top:10px"><button class="btn sm pri" onclick="agNovo('${AG.ref}')">+ Compromisso neste dia</button></div>`:''}</div>`;

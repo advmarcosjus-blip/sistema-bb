@@ -8,24 +8,38 @@ function feriados(y){ if(_fer[y]) return _fer[y]; const s=new Set(['01-01','04-2
 // dia útil bancário: sem fim de semana, feriados nacionais e carnaval (sem recesso forense)
 function proxUtilBanco(iso){ const ok=v=>{ const w=new Date(v+'T12:00').getDay(); if(w===0||w===6) return false; const y=+v.slice(0,4); if(feriados(y).has(v)) return false; const p=pascoa(y), c=[48,47].map(n=>{ const d=new Date(p); d.setDate(d.getDate()-n); return isoDe(d); }); return !c.includes(v); }; let x=addDias(iso,1); while(!ok(x)) x=addDias(x,1); return x; }
 window.proxUtilBanco=proxUtilBanco;
+// feriados forenses (contam nos prazos e aparecem na agenda): nacionais + Carnaval, Quarta de Cinzas,
+// Quinta-feira Santa, Corpus Christi e Dia da Justiça (08/12)
+const _ferF={};
+function feriadosForenses(y){ if(_ferF[y]) return _ferF[y];
+  const m=new Map([['01-01','Confraternização Universal'],['04-21','Tiradentes'],['05-01','Dia do Trabalho'],['09-07','Independência do Brasil'],['10-12','Nossa Senhora Aparecida'],['11-02','Finados'],['11-15','Proclamação da República'],['11-20','Consciência Negra'],['12-08','Dia da Justiça'],['12-25','Natal']].map(([k,v])=>[y+'-'+k,v]));
+  const p=pascoa(y), rel=(n,nome)=>{ const d=new Date(p); d.setDate(d.getDate()+n); m.set(isoDe(d),nome); };
+  rel(-48,'Carnaval'); rel(-47,'Carnaval'); rel(-46,'Quarta-feira de Cinzas'); rel(-3,'Quinta-feira Santa'); rel(-2,'Sexta-feira Santa'); rel(60,'Corpus Christi');
+  return _ferF[y]=m; }
+const nomeFeriado = iso => feriadosForenses(+iso.slice(0,4)).get(iso) || '';
+window.nomeFeriado = nomeFeriado;
 const recesso = iso => { const md=iso.slice(5); return md>='12-20' || md<='01-20'; };
-const diaUtilSemRecesso = iso => { const w=new Date(iso+'T12:00').getDay(); return w!==0 && w!==6 && !feriados(+iso.slice(0,4)).has(iso); };
+window.ehRecesso = recesso;
+const diaUtilSemRecesso = iso => { const w=new Date(iso+'T12:00').getDay(); return w!==0 && w!==6 && !feriadosForenses(+iso.slice(0,4)).has(iso); };
 const diaUtil = iso => diaUtilSemRecesso(iso) && !recesso(iso);
 const proxUtil = iso => { let x=addDias(iso,1); while(!diaUtil(x)) x=addDias(x,1); return x; };
 const antUtil = iso => { let x=addDias(iso,-1); while(!diaUtil(x)) x=addDias(x,-1); return x; };
+const proxUtilSemRecesso = iso => { let x=addDias(iso,1); while(!diaUtilSemRecesso(x)) x=addDias(x,1); return x; };
 // Prazo de publicação. Úteis (CPC): conta só dias úteis, suspenso no recesso de 20/12 a 20/01.
+// Publicação: 1º dia útil após a disponibilização (o recesso não impede a publicação).
+// Início: 1º dia útil seguinte fora do recesso. Disponibilizada no recesso, o prazo começa em 21/01 (1º dia de contagem).
 // Corridos (CPP art. 798): exclui o dia do começo, começa no 1º dia útil após a publicação, conta todos os dias,
 // fica suspenso no recesso (art. 798-A) salvo réu preso/urgente, e termina prorrogado ao próximo dia útil.
 // Evento na agenda: 1 dia útil antes do vencimento.
 function calcPrazo(dataDisp, dias, corridos=false, urgente=false){
   if(!corridos){
-    const publicacao = proxUtil(dataDisp);          // 1º dia útil após a disponibilização
-    let fim = publicacao; for(let i=0;i<dias;i++) fim = proxUtil(fim);
-    return {publicacao, inicio: proxUtil(publicacao), fim, evento: antUtil(fim)};
+    const publicacao = proxUtilSemRecesso(dataDisp), inicio = proxUtil(publicacao);
+    let fim = inicio; for(let i=1;i<dias;i++) fim = proxUtil(fim);
+    return {publicacao, inicio, fim, evento: antUtil(fim)};
   }
   const util = x => diaUtilSemRecesso(x) && (urgente || !recesso(x));
   const prox = x => { let y=addDias(x,1); while(!util(y)) y=addDias(y,1); return y; };
-  const publicacao = prox(dataDisp), inicio = prox(publicacao);
+  const publicacao = proxUtilSemRecesso(dataDisp), inicio = prox(publicacao);
   let fim = inicio, n = 1;
   while(n < dias){ fim = addDias(fim,1); if(!urgente && recesso(fim)) continue; n++; }
   if(!util(fim)) fim = prox(fim);
