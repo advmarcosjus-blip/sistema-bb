@@ -2,6 +2,10 @@
 // lançamento da outra área (aberto com o filtro "Pessoal + Escritório"): muda para a área dele antes,
 // para não salvar sem conta/categoria/cliente nem mudar a área do lançamento
 function irParaAreaDo(l){ if(!l?.escopo || l.escopo===S.escopo) return; S.escopo=l.escopo; lsSet('fbb_escopo',S.escopo); render(); toast('Área trocada para '+(S.escopo==='pessoal'?'Pessoal':'Escritório')+', a deste lançamento.'); }
+// Lista de contratos para o campo "Nº do contrato": mostra o número e a ação; ao escolher, fica só o número.
+const opcoesContrato = () => (S.contratos||[]).filter(k=>k.numero).map(k=>{ const p=byId(S.processos||[],k.processo_id);
+  const acao=p?.acao||k.dados?.objeto||k.modelo||'', cli=nomeCli(k.cliente_id);
+  return `<option value="${esc(k.numero)}" label="${esc([acao,cli].filter(Boolean).join(' · ').slice(0,120))}"></option>`; }).join('');
 window.formLanc = (id, pre={}) => {
   const ed = id ? byId(S.lanc,id) : null; irParaAreaDo(ed);
   const l = ed || Object.assign({tipo:'despesa',descricao:'',valor:'',data:hoje(),vencimento:'',pago:false,conta_id:'',conta_destino_id:'',categoria_id:'',cliente_id:'',processo_id:'',natureza_honorario:'',reembolsavel:false,obs:''}, pre);
@@ -27,7 +31,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f" id="wNat"><span>Honorário</span><select id="lNat"><option value="">Não é honorário</option>${Object.entries(NAT).map(([k,v])=>`<option value="${k}" ${l.natureza_honorario===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <div class="s4 muted hidden" id="lSucHint" style="font-size:12.5px;margin:-4px 0 10px;color:#9a6700"></div>
     <label class="chk" id="wReemb" style="align-self:end"><input type="checkbox" id="lReemb" ${l.reembolsavel?'checked':''}> Custa reembolsável pelo cliente</label>
-    <label class="f" id="wCtr"><span>Nº do contrato</span><input id="lCtr" value="${esc(l.numero_contrato||'')}" placeholder="Mesmo número do rodapé do contrato"></label>
+    <label class="f" id="wCtr"><span>Nº do contrato</span><input id="lCtr" list="lCtrL" autocomplete="off" value="${esc(l.numero_contrato||'')}" placeholder="Digite ou escolha o contrato"><datalist id="lCtrL">${opcoesContrato()}</datalist></label>
     <label class="f" id="wDecl"><span>Declarado (tributável)?</span><select id="lDecl"><option value="nao" ${!l.declarado?'selected':''}>Não</option><option value="sim" ${l.declarado?'selected':''}>Sim</option></select></label>
     <label class="f" id="wNf"><span>Nota fiscal emitida?</span><select id="lNf"><option value="nao" ${!l.nf_emitida?'selected':''}>Não</option><option value="sim" ${l.nf_emitida?'selected':''}>Sim</option></select></label>
     <label class="f ${l.nf_emitida?'':'hidden'}" id="wNfNum"><span>Nº da nota fiscal</span><input id="lNfNum" value="${esc(l.nf_numero||'')}" placeholder="Ex.: 000123"></label>
@@ -58,7 +62,7 @@ window.formLanc = (id, pre={}) => {
     $('#wFav').classList.toggle('hidden',tr); $('#lFavLbl').textContent = tipo==='receita'?'Recebido de':'Pago a';
     const cat=$('#lCat').value||l.categoria_id;
     $('#lCat').innerHTML='<option value="">Sem categoria</option>'+catsE(tipo==='transferencia'?null:tipo).map(c=>`<option value="${c.id}" ${c.id===cat?'selected':''}>${esc(c.nome)}</option>`).join('');
-    if(isEsc){ $('#wNat').classList.toggle('hidden',tipo!=='receita'); if($('#lSucHint')) $('#lSucHint').classList.toggle('hidden', tipo!=='receita' || $('#lNat').value!=='sucumbencia'); $('#wReemb').classList.toggle('hidden',tipo!=='despesa'); $('#wDecl').classList.toggle('hidden',tipo!=='receita'); $('#wNf').classList.toggle('hidden',tipo!=='receita'); $('#wCtr').classList.toggle('hidden',tipo!=='receita'); $('#wNfNum').classList.toggle('hidden',tipo!=='receita'||$('#lNf').value!=='sim'); $('#wCli').classList.toggle('hidden',tr); $('#wProc').classList.toggle('hidden',tr); }
+    if(isEsc){ $('#wNat').classList.toggle('hidden',tipo!=='receita'); if($('#lSucHint')) $('#lSucHint').classList.toggle('hidden', tipo!=='receita' || $('#lNat').value!=='sucumbencia'); $('#wReemb').classList.toggle('hidden',tipo!=='despesa'); $('#wDecl').classList.toggle('hidden',tipo!=='receita'); $('#wNf').classList.toggle('hidden',tipo!=='receita'); $('#wCtr').classList.toggle('hidden',tipo!=='receita'&&tipo!=='despesa'); $('#wNfNum').classList.toggle('hidden',tipo!=='receita'||$('#lNf').value!=='sim'); $('#wCli').classList.toggle('hidden',tr); $('#wProc').classList.toggle('hidden',tr); }
     const cartao = byId(S.contas,$('#lConta').value)?.tipo==='cartao';
     $('#wForma').classList.toggle('hidden', tr || cartao);
     { const cc=byId(S.contas,$('#lConta').value), h=$('#lLimite'); if(cartao && !tr){ const d=limiteDisp(cc); h.textContent = d!=null ? 'Limite disponível: '+brl(d)+' de '+brl(cc.limite) : 'Cartão sem limite cadastrado'; h.classList.remove('hidden'); } else h.classList.add('hidden'); }
@@ -119,7 +123,7 @@ window.formLanc = (id, pre={}) => {
       conta_id:conta,conta_destino_id:tipo==='transferencia'?$('#lDestino').value:null,categoria_id:tipo==='transferencia'?null:($('#lCat').value||null),
       cliente_id:isEsc&&tipo!=='transferencia'?($('#lCli').value||null):null, processo_id:isEsc&&tipo!=='transferencia'?($('#lProc').value||null):null,
       natureza_honorario:isEsc&&tipo==='receita'?($('#lNat').value||null):null, reembolsavel:isEsc&&tipo==='despesa'?$('#lReemb').checked:false,
-      ...(isEsc?{declarado:tipo==='receita'&&$('#lDecl').value==='sim', numero_contrato:tipo==='receita'?($('#lCtr').value.trim()||null):null, nf_emitida:tipo==='receita'&&$('#lNf').value==='sim', nf_numero:tipo==='receita'&&$('#lNf').value==='sim'?($('#lNfNum').value.trim()||null):null}:{}),
+      ...(isEsc?{declarado:tipo==='receita'&&$('#lDecl').value==='sim', numero_contrato:tipo==='receita'||tipo==='despesa'?($('#lCtr').value.trim()||null):null, nf_emitida:tipo==='receita'&&$('#lNf').value==='sim', nf_numero:tipo==='receita'&&$('#lNf').value==='sim'?($('#lNfNum').value.trim()||null):null}:{}),
       forma_pagamento: tipo==='transferencia' ? null : ehCartao ? 'Cartão de crédito' : ($('#lForma').value||null),
       favorecido_id:favId, obs:$('#lObs').value.trim()||null};
     const modoTot = !!ed && $('#lModoEd')?.value==='total';
