@@ -110,8 +110,6 @@ function mostrarTempos(fase){ if(!/tempo/.test(location.search+location.hash)) r
   const lin=TEMPOS.map(([k,v])=>`<div style="display:flex;gap:12px;justify-content:space-between"><span>${esc(k)}</span><b style="color:${v>2000?'#b42318':v>800?'#9a6700':'#1a7f37'}">${(v/1000).toFixed(1).replace('.',',')} s</b></div>`).join('');
   const agora=performance.now();
   box.innerHTML=`<b>Tempos de carregamento</b><div style="color:#666;margin-bottom:6px">${esc(fase)} · desde a abertura da página: ${(agora/1000).toFixed(1).replace('.',',')} s${T_CLIQUE!=null?` · desde o clique em Entrar: ${((agora-T_CLIQUE)/1000).toFixed(1).replace('.',',')} s`:''}</div>${lin}<div style="color:#666;margin-top:6px">Tire um print e mande ao Claude. <a href="#" onclick="this.closest('#tempoBox').remove();return false">fechar</a></div>`; }
-// acorda a função de login enquanto a pessoa digita (a primeira chamada do dia demora mais)
-let _aquecido=false; const aquecerLogin = () => { if(_aquecido) return; _aquecido=true; fetch(LOGIN_FN,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT},body:'{"acao":"aquecer"}'}).catch(()=>{}); };
 const limparLogin = () => { const i=$('#lSenha'); i.value=''; i.readOnly=true; };
 $('#lSenha').addEventListener('focus', e => { e.target.readOnly=false; });
 $('#lSenha').addEventListener('pointerdown', e => { e.target.readOnly=false; });
@@ -134,10 +132,14 @@ $('#loginForm').onsubmit = async e => {
   const b=$('#lBtn'); b.disabled=true;
   try{
     if(!modoCadastro){
-      const r=await entrarServidor(email, password);
-      if(r){ if(r.erro) er.textContent=r.erro; return; }
+      // senha certa: entra direto (rápido). Senha errada: a função do servidor confere de novo e conta a tentativa
+      // (na 5ª seguida, bloqueia a senha e manda o link). Senha já bloqueada também cai aqui.
+      const r0=await tm('Login: conferir senha', sb.auth.signInWithPassword({email,password}));
+      if(!r0.error) return;
+      if(/invalid login/i.test(r0.error.message)){ const r=await entrarServidor(email, password); if(r){ if(r.erro) er.textContent=r.erro; return; } }
+      er.textContent = traduzErro(r0.error.message); return;
     }
-    const r = modoCadastro ? await sb.auth.signUp({email,password}) : await tm('Login direto', sb.auth.signInWithPassword({email,password}));
+    const r = await sb.auth.signUp({email,password});
     if(r.error){ er.textContent = traduzErro(r.error.message); return; }
     if(modoCadastro && !r.data.session){ er.style.color='var(--ok)'; er.textContent='Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre.'; }
   } finally { b.disabled=false; }
@@ -201,7 +203,7 @@ let recuperandoSenha=false;
 sb.auth.onAuthStateChange((_ev, session) => {
   if(_ev==='PASSWORD_RECOVERY' || (_ev==='SIGNED_IN' && VEIO_CONVITE && !recuperandoSenha)){ recuperandoSenha=true; setTimeout(()=>formSenha(true),600); }
   if(session?.user){ if(!S.user || S.user.id!==session.user.id){ S.user=session.user; iniciar(); } }
-  else { S.user=null; limparLogin(); aquecerLogin(); $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
+  else { S.user=null; limparLogin(); $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
 });
 
 async function iniciar(){
@@ -210,9 +212,13 @@ async function iniciar(){
   // zera a contagem de senhas erradas deste e-mail (vale também para quem entrou pelo link de nova senha)
   sb.auth.getSession().then(({data})=>{ const t=data?.session?.access_token; if(t) fetch(LOGIN_FN,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT,'x-user-token':t},body:JSON.stringify({acao:'ok'})}).catch(()=>{}); });
   $('#userEmail').textContent = S.user.email;
+  const kPapel='fbb_papel_'+S.user.id;
+  const cargasDono = () => { const o={ fin: tm('Financeiro (tudo)', carregar()), prefs: tm('Preferências', carregarPrefs()), cfg: window.carregarConfig ? tm('Configurações', carregarConfig()) : null };
+    Object.values(o).forEach(p=>p&&p.catch(()=>{})); window._prefsP=o.prefs; return o; };
+  const pre = lsGet(kPapel)==='dono' ? cargasDono() : null;
   const [rd, rm] = await tm('Permissões do usuário', Promise.all([sb.rpc('dono_id'), sb.rpc('vincular_membro')]));
   S.donoId = rd.data; S.membro = rm.data;
-  S.papel = S.user.id===S.donoId ? 'dono' : (S.membro && S.membro.ativo ? 'membro' : 'sem');
+  S.papel = S.user.id===S.donoId ? 'dono' : (S.membro && S.membro.ativo ? 'membro' : 'sem'); lsSet(kPapel, S.papel);
   if(S.papel==='sem'){
     document.querySelector('.area-switch').classList.add('hidden'); document.querySelector('.escopo-switch').classList.add('hidden');
     $('#nav').innerHTML=''; $('#title').textContent='Acesso pendente'; $('#tagEsc').textContent=''; $('#periodoBox').classList.add('hidden'); $('#btnNovo').classList.add('hidden');
@@ -229,10 +235,9 @@ async function iniciar(){
     // titular: financeiro, preferências, configuração e processos carregam em paralelo.
     // Abrindo no Financeiro, a tela aparece assim que o financeiro chega; os dados de processos
     // (agenda, publicações, andamentos, assinaturas) terminam de carregar em segundo plano.
-    const cfgP = window.carregarConfig ? tm('Configurações', carregarConfig()) : null;
-    const prefsP = tm('Preferências', carregarPrefs());
-    const procP = tm('Processos (tudo)', prefsP.then(()=> window.carregarProc ? carregarProc() : null));
-    await Promise.all([tm('Financeiro (tudo)', carregar().then(semearCategorias)), prefsP, cfgP]);
+    const c = pre || cargasDono();
+    const procP = tm('Processos (tudo)', window.carregarProc ? carregarProc() : Promise.resolve());
+    await Promise.all([c.fin, c.prefs, c.cfg]); await semearCategorias();
     if(S.area==='proc'){ await procP; S.view=S.viewProc; }
     await tm('Desenhar a tela', Promise.resolve().then(render));
     mostrarTempos('tela aberta');
