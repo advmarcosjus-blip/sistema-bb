@@ -101,8 +101,8 @@ const limparLogin = () => { $('#lSenha').value=''; };
 async function entrarServidor(email, password){
   let resp;
   try{ resp=await fetch(SUPABASE_URL+'/functions/v1/login',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT},body:JSON.stringify({acao:'entrar',email,senha:password,volta:location.origin+location.pathname})}); }
-  catch(_){ return {erro:'Sem conexão com o servidor. Confira a internet e tente de novo.'}; }
-  if(resp.status===404) return null; // função ainda não instalada: entra do jeito antigo
+  catch(_){ return null; } // função fora do ar ou não instalada: entra do jeito antigo (ninguém fica sem acesso)
+  if(!resp.ok && resp.status!==400) return null;
   const j=await resp.json().catch(()=>({erro:'Resposta inválida do servidor.'}));
   if(j.access_token){ const r=await sb.auth.setSession({access_token:j.access_token, refresh_token:j.refresh_token}); return r.error?{erro:r.error.message}:{}; }
   if(j.bloqueado) return {erro: (j.agora?'Você errou a senha 5 vezes e o acesso foi bloqueado. ':'Acesso bloqueado por excesso de tentativas. ')+'Enviamos para '+email+' um link para criar uma nova senha (confira também o spam). Se não chegar, clique em "Esqueci minha senha".'};
