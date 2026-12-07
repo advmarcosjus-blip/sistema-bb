@@ -3,9 +3,12 @@
 // para não salvar sem conta/categoria/cliente nem mudar a área do lançamento
 function irParaAreaDo(l){ if(!l?.escopo || l.escopo===S.escopo) return; S.escopo=l.escopo; lsSet('fbb_escopo',S.escopo); render(); toast('Área trocada para '+(S.escopo==='pessoal'?'Pessoal':'Escritório')+', a deste lançamento.'); }
 // Lista de contratos para o campo "Nº do contrato": mostra o número e a ação; ao escolher, fica só o número.
-const opcoesContrato = () => (S.contratos||[]).filter(k=>k.numero).map(k=>{ const p=byId(S.processos||[],k.processo_id);
-  const acao=p?.acao||k.dados?.objeto||k.modelo||'', cli=nomeCli(k.cliente_id);
-  return `<option value="${esc(k.numero)}" label="${esc([acao,cli].filter(Boolean).join(' · ').slice(0,120))}"></option>`; }).join('');
+// Com cliente escolhido, mostra só os contratos dele (os do processo escolhido primeiro).
+const contratosDe = (cli, proc) => (S.contratos||[]).filter(k=>k.numero && (!cli || k.cliente_id===cli))
+  .sort((a,b)=>(proc&&b.processo_id===proc?1:0)-(proc&&a.processo_id===proc?1:0));
+const opcoesContrato = (cli, proc) => contratosDe(cli, proc).map(k=>{ const p=byId(S.processos||[],k.processo_id);
+  const acao=p?.acao||k.dados?.objeto||k.modelo||'', nome=cli?'':nomeCli(k.cliente_id);
+  return `<option value="${esc(k.numero)}" label="${esc([acao,nome].filter(Boolean).join(' · ').slice(0,120))}"></option>`; }).join('');
 window.formLanc = (id, pre={}) => {
   const ed = id ? byId(S.lanc,id) : null; irParaAreaDo(ed);
   const l = ed || Object.assign({tipo:'despesa',descricao:'',valor:'',data:hoje(),vencimento:'',pago:false,conta_id:'',conta_destino_id:'',categoria_id:'',cliente_id:'',processo_id:'',natureza_honorario:'',reembolsavel:false,obs:''}, pre);
@@ -31,7 +34,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f" id="wNat"><span>Honorário</span><select id="lNat"><option value="">Não é honorário</option>${Object.entries(NAT).map(([k,v])=>`<option value="${k}" ${l.natureza_honorario===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <div class="s4 muted hidden" id="lSucHint" style="font-size:12.5px;margin:-4px 0 10px;color:#9a6700"></div>
     <label class="chk" id="wReemb" style="align-self:end"><input type="checkbox" id="lReemb" ${l.reembolsavel?'checked':''}> Custa reembolsável pelo cliente</label>
-    <label class="f" id="wCtr"><span>Nº do contrato</span><input id="lCtr" list="lCtrL" autocomplete="off" value="${esc(l.numero_contrato||'')}" placeholder="Digite ou escolha o contrato"><datalist id="lCtrL">${opcoesContrato()}</datalist></label>
+    <label class="f" id="wCtr"><span>Nº do contrato</span><input id="lCtr" list="lCtrL" autocomplete="off" value="${esc(l.numero_contrato||'')}" placeholder="Digite ou escolha o contrato"><datalist id="lCtrL">${opcoesContrato(l.cliente_id, l.processo_id)}</datalist></label>
     <label class="f" id="wDecl"><span>Declarado (tributável)?</span><select id="lDecl"><option value="nao" ${!l.declarado?'selected':''}>Não</option><option value="sim" ${l.declarado?'selected':''}>Sim</option></select></label>
     <label class="f" id="wNf"><span>Nota fiscal emitida?</span><select id="lNf"><option value="nao" ${!l.nf_emitida?'selected':''}>Não</option><option value="sim" ${l.nf_emitida?'selected':''}>Sim</option></select></label>
     <label class="f ${l.nf_emitida?'':'hidden'}" id="wNfNum"><span>Nº da nota fiscal</span><input id="lNfNum" value="${esc(l.nf_numero||'')}" placeholder="Ex.: 000123"></label>
@@ -71,7 +74,15 @@ window.formLanc = (id, pre={}) => {
   const pintarProc = () => { if(!isEsc) return; const cli=$('#lCli').value; $('#lProc').innerHTML='<option value="">—</option>'+S.processos.filter(p=>p.cliente_id===cli).map(p=>`<option value="${p.id}" ${p.id===l.processo_id?'selected':''}>${esc(p.numero||p.descricao)}</option>`).join(''); };
   $('#lTipoSeg').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; tipo=b.dataset.t; document.querySelectorAll('#lTipoSeg button').forEach(x=>x.classList.toggle('on',x===b)); ajustar(); };
   $('#lConta').onchange=ajustar;
-  if(isEsc){ $('#lCli').onchange=pintarProc; pintarProc();
+  // contrato do cliente: a lista segue o cliente e o processo; se só houver um contrato, já preenche
+  const pintarCtr = () => { if(!isEsc) return; const cli=$('#lCli').value, proc=$('#lProc').value, f=$('#lCtr');
+    $('#lCtrL').innerHTML=opcoesContrato(cli, proc);
+    if(f.value.trim() && f.dataset.auto!=='1') return;
+    const K=contratosDe(cli, proc), doProc=proc?K.filter(k=>k.processo_id===proc):[];
+    const um = !cli ? null : doProc.length===1 ? doProc[0] : K.length===1 ? K[0] : null;
+    f.value = um ? um.numero : ''; f.dataset.auto = um ? '1' : '0'; };
+  if(isEsc){ $('#lCli').onchange=()=>{ pintarProc(); pintarCtr(); }; pintarProc();
+    $('#lProc').addEventListener('change',pintarCtr); $('#lCtr').addEventListener('input',()=>{ $('#lCtr').dataset.auto='0'; });
     // sucumbência: quem paga é a parte contrária do processo; cliente e processo ficam como vínculo
     const sucFav=()=>{ const suc=tipo==='receita' && $('#lNat').value==='sucumbencia', h=$('#lSucHint');
       if(h) h.classList.toggle('hidden',!suc); if(!suc) return;
