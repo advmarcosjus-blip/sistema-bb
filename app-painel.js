@@ -218,7 +218,7 @@ window.boletoMenu = id => {
   pinta();
 };
 function difTxt(l){
-  if(l.valor_original==null) return '';
+  if(l.valor_original==null || (!l.pago && !l.antecipacao)) return ''; // em aberto, o valor é o previsto
   const d=Math.round((Number(l.valor)-Number(l.valor_original))*100)/100; if(Math.abs(d)<0.005) return '';
   return `<br><span style="font-size:11.5px" class="${d>0?'neg':'pos'}">previsto ${brl(l.valor_original)} · ${d>0?'+':'−'}${brl(Math.abs(d))}</span>`;
 }
@@ -228,7 +228,7 @@ const tipoContaNome = t => ({corrente:'Conta corrente',poupanca:'Poupança',cart
 VIEWS.lancamentos = () => {
   const {L} = relDados(LF);
   const sum=t=>L.filter(l=>l.tipo===t).reduce((s,l)=>s+Number(l.valor),0);
-  const acr = L.filter(l=>l.tipo==='despesa'&&l.valor_original!=null&&Number(l.valor)>Number(l.valor_original)).reduce((s,l)=>s+Number(l.valor)-Number(l.valor_original),0);
+  const acr = L.filter(l=>l.tipo==='despesa'&&l.pago&&l.valor_original!=null&&Number(l.valor)>Number(l.valor_original)).reduce((s,l)=>s+Number(l.valor)-Number(l.valor_original),0);
   const aberto = L.filter(l=>!l.pago&&l.tipo!=='transferencia').reduce((s,l)=>s+Number(l.valor),0);
   const foras = lancE().filter(l=>!dataValida(l.data)||(l.vencimento&&!dataValida(l.vencimento)));
   $('#view').innerHTML = painelFiltros('lanc') + `

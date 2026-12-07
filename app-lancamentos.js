@@ -31,6 +31,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f" id="wForma"><span>Forma de pagamento</span><select id="lForma"><option value="">—</option>${FORMAS_PG.concat(l.forma_pagamento&&!FORMAS_PG.includes(l.forma_pagamento)?[l.forma_pagamento]:[]).map(f=>`<option ${l.forma_pagamento===f?'selected':''}>${f}</option>`).join('')}</select></label>
     <label class="f" id="wVenc"><span>Vencimento</span><input id="lVenc" type="date" min="2000-01-01" max="2100-12-31" value="${l.vencimento||''}"></label>
     <label class="chk s2" id="wPago"><input type="checkbox" id="lPago" ${l.pago?'checked':''}> <span id="lPagoLbl">Já foi pago</span></label>
+    <label class="f hidden" id="wDataPg"><span id="lDataPgLbl">Data do pagamento</span><input id="lDataPg" type="date" min="2000-01-01" max="2100-12-31" value="${l.data_pagamento||''}"></label>
     ${isEsc?`
     <label class="f" id="wCli"><span>Cliente</span><select id="lCli"><option value="">—</option>${S.clientes.map(c=>`<option value="${c.id}" ${c.id===l.cliente_id?'selected':''}>${esc(nomeCliExib(c))}</option>`).join('')}</select></label>
     <label class="f" id="wProc"><span>Processo</span><select id="lProc"></select></label>
@@ -77,6 +78,15 @@ window.formLanc = (id, pre={}) => {
   const pintarProc = () => { if(!isEsc) return; const cli=$('#lCli').value; $('#lProc').innerHTML='<option value="">—</option>'+S.processos.filter(p=>p.cliente_id===cli).map(p=>`<option value="${p.id}" ${p.id===l.processo_id?'selected':''}>${esc(p.numero||p.descricao)}</option>`).join(''); };
   $('#lTipoSeg').onclick=e=>{ const b=e.target.closest('button'); if(!b) return; tipo=b.dataset.t; document.querySelectorAll('#lTipoSeg button').forEach(x=>x.classList.toggle('on',x===b)); ajustar(); };
   $('#lConta').onchange=ajustar;
+  // data do pagamento: aparece ao marcar "Já foi pago"; sugere o vencimento (ou a data) se já passou, senão hoje
+  const pintarDataPg = () => { const w=$('#wDataPg'), i=$('#lDataPg'); const ver=$('#lPago').checked && !$('#wPago').classList.contains('hidden');
+    w.classList.toggle('hidden',!ver); $('#lDataPgLbl').textContent = tipo==='receita'?'Data do recebimento':'Data do pagamento';
+    if(ver && (!i.value || i.dataset.auto==='1')){ const ref=$('#lVenc').value||$('#lData').value; i.value = ref && ref<hoje() ? ref : hoje(); i.dataset.auto='1'; } };
+  $('#lDataPg').addEventListener('input',()=>{ $('#lDataPg').dataset.auto='0'; });
+  if(!l.data_pagamento) $('#lDataPg').dataset.auto='1';
+  ['#lPago','#lVenc','#lData','#lConta'].forEach(sel=>$(sel).addEventListener('change',pintarDataPg));
+  $('#lTipoSeg').addEventListener('click',()=>setTimeout(pintarDataPg));
+  pintarDataPg();
   // contrato do cliente: a lista segue o cliente e o processo; se só houver um contrato, já preenche
   const pintarCtr = () => { if(!isEsc) return; const cli=$('#lCli').value, proc=$('#lProc').value, f=$('#lCtr');
     $('#lCtrL').innerHTML=opcoesContrato(cli, proc);
@@ -118,12 +128,13 @@ window.formLanc = (id, pre={}) => {
     $('#lRep').onchange=()=>{ const v=$('#lRep').value; $('#wSemFim').classList.toggle('hidden',v!=='fixo'); visN(); $('#wModo').classList.toggle('hidden',v!=='parc'); $('#lNLbl').textContent= v==='fixo'?'Por quantos meses':'Nº de parcelas'; if(v==='fixo') $('#lN').value=12; visN(); resumo(); };
     ['lN','lValor'].forEach(i=>$('#'+i).addEventListener('input',resumo)); $('#lModo').onchange=resumo;
   }
-  ajustar();
+  ajustar(); pintarDataPg();
 
   $('#lOk').onclick = async () => {
     const desc=$('#lDesc').value.trim(), valor=Number($('#lValor').value), data=$('#lData').value;
     if(!desc||!(valor>0)||!data){ $('#lErr2').textContent='Preencha descrição, valor e data.'; return; }
     if(!dataValida(data)){ $('#lErr2').textContent='Data inválida ('+fdata(data)+'). Confira o ano.'; return; }
+    if(tipo!=='transferencia' && $('#lPago').checked && $('#lDataPg').value && !dataValida($('#lDataPg').value)){ $('#lErr2').textContent='Data do pagamento inválida. Confira o ano.'; return; }
     const vDig=$('#lVenc').value; if(tipo!=='transferencia' && vDig && !dataValida(vDig)){ $('#lErr2').textContent='Vencimento inválido ('+fdata(vDig)+'). Confira o ano.'; return; }
     let favId=null; const favNome=tipo==='transferencia'?'':$('#lFav').value.trim();
     if(favNome){ const ex=favsE().find(f=>f.nome.toLowerCase()===favNome.toLowerCase()); if(ex) favId=ex.id; else { const d=await q(sb.from('favorecidos').insert({escopo:S.escopo,nome:favNome}).select()); S.favorecidos.push(d[0]); favId=d[0].id; } }
@@ -133,7 +144,7 @@ window.formLanc = (id, pre={}) => {
     // compra no cartão fica em aberto até a fatura ser paga
     let pago = tipo==='transferencia' ? true : ehCartao ? (ed && ed.conta_id===conta ? !!ed.pago : false) : $('#lPago').checked;
     const venc = tipo==='transferencia' ? data : ehCartao ? vencFatura(cartao, mesFatura(cartao,data)) : ($('#lVenc').value || data);
-    const base = {escopo:tipo==='transferencia'?(escConta(conta)||S.escopo):S.escopo,tipo,descricao:desc,valor,data,vencimento:venc,pago,data_pagamento:pago?(ed?.data_pagamento||(tipo==='transferencia'?data:hoje())):null,
+    const base = {escopo:tipo==='transferencia'?(escConta(conta)||S.escopo):S.escopo,tipo,descricao:desc,valor,data,vencimento:venc,pago,data_pagamento:pago?(tipo==='transferencia'?(ed?.data_pagamento||data):ehCartao?(ed?.data_pagamento||hoje()):($('#lDataPg').value||ed?.data_pagamento||hoje())):null,
       conta_id:conta,conta_destino_id:tipo==='transferencia'?$('#lDestino').value:null,categoria_id:tipo==='transferencia'?null:($('#lCat').value||null),
       cliente_id:isEsc&&tipo!=='transferencia'?($('#lCli').value||null):null, processo_id:isEsc&&tipo!=='transferencia'?($('#lProc').value||null):null,
       natureza_honorario:isEsc&&tipo==='receita'?($('#lNat').value||null):null, reembolsavel:isEsc&&tipo==='despesa'?$('#lReemb').checked:false,
@@ -155,12 +166,14 @@ window.formLanc = (id, pre={}) => {
       if($('#lPrev')) base.previsto=$('#lPrev').checked;
       const dataAnt=ed.data, vencAnt=ed.vencimento;
       if(modoTot && ed.pago) base.valor=Number(ed.valor);
+      // em aberto, o valor digitado é o próprio previsto: some a diferença de uma baixa antiga (antecipação do cartão guarda o bruto e fica)
+      if(!base.pago && !ed.antecipacao) base.valor_original=null;
       await q(sb.from('lancamentos').update(base).eq('id',ed.id)); Object.assign(ed,base);
       await sincReembolso(ed);
       if(ed.grupo_id && $('#lGrupo')?.checked){
         const seguintes=S.lanc.filter(x=>x.grupo_id===ed.grupo_id && x.parcela>ed.parcela && !x.pago); // as já pagas ficam como estão
         const upd={descricao:desc,...(modoTot?{}:{valor}),categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario,forma_pagamento:base.forma_pagamento,...('numero_contrato' in base?{numero_contrato:base.numero_contrato}:{})};
-        if(seguintes.length){ await q(sb.from('lancamentos').update(upd).in('id',seguintes.map(x=>x.id))); seguintes.forEach(x=>Object.assign(x,upd)); }
+        if(seguintes.length){ if(!modoTot) upd.valor_original=null; const sg=seguintes.filter(x=>!x.antecipacao); if(sg.length){ await q(sb.from('lancamentos').update(upd).in('id',sg.map(x=>x.id))); sg.forEach(x=>Object.assign(x,upd)); } const an=seguintes.filter(x=>x.antecipacao); if(an.length){ const {valor_original:_,...u2}=upd; await q(sb.from('lancamentos').update(u2).in('id',an.map(x=>x.id))); an.forEach(x=>Object.assign(x,u2)); } }
         // data (competência/compra) ou vencimento alterados: as parcelas seguintes acompanham, mês a mês
         if(seguintes.length && (data!==dataAnt || venc!==vencAnt)){
           await Promise.all(seguintes.map(async x=>{ const k=(x.parcela||0)-(ed.parcela||0), d=addMeses(data,k);

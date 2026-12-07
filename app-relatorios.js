@@ -459,7 +459,7 @@ function periodoPreset(p, F=RF){
 // filtros de várias escolhas: valem como lista (um valor antigo, em texto, vira lista de um item)
 const arrF = v => Array.isArray(v) ? v : (v ? [v] : []);
 const SITF = {pago:l=>l.pago, aberto:l=>!l.pago, vencido:l=>!l.pago&&(l.vencimento||l.data)<hoje(),
-  acrescimo:l=>l.valor_original!=null && Number(l.valor)>Number(l.valor_original), desconto:l=>l.valor_original!=null && Number(l.valor)<Number(l.valor_original)};
+  acrescimo:l=>l.pago && l.valor_original!=null && Number(l.valor)>Number(l.valor_original), desconto:l=>l.pago && l.valor_original!=null && Number(l.valor)<Number(l.valor_original)};
 const TIPOF = {receita:'Receitas', despesa:'Despesas', transferencia:'Transferências'};
 const SIT = {pago:'Pagos / recebidos', aberto:'Em aberto', vencido:'Vencidos', acrescimo:'Pagos com acréscimo', desconto:'Pagos a menor'};
 const AGR = {categoria:'Categoria', favorecido:'Favorecido / pagador', cliente:'Cliente', conta:'Conta', mes:'Mês', tipo:'Tipo', situacao:'Situação', natureza:'Natureza do honorário', escopo:'Pessoal x Escritório', dre:'DRE (receitas e despesas por categoria)'};
@@ -590,8 +590,8 @@ VIEWS.relatorios = () => {
   const rec=L.filter(l=>l.tipo==='receita'), desp=L.filter(l=>l.tipo==='despesa');
   const tR=sum(rec), tD=sum(desp);
   const aberto=L.filter(l=>!l.pago&&l.tipo!=='transferencia'), venc=aberto.filter(l=>(l.vencimento||l.data)<hoje());
-  const acr=desp.filter(l=>l.valor_original!=null&&Number(l.valor)>Number(l.valor_original)).reduce((s,l)=>s+Number(l.valor)-Number(l.valor_original),0);
-  const desc=L.filter(l=>l.valor_original!=null&&Number(l.valor)<Number(l.valor_original)).reduce((s,l)=>s+Number(l.valor_original)-Number(l.valor),0);
+  const acr=desp.filter(l=>l.pago&&l.valor_original!=null&&Number(l.valor)>Number(l.valor_original)).reduce((s,l)=>s+Number(l.valor)-Number(l.valor_original),0);
+  const desc=L.filter(l=>l.pago&&l.valor_original!=null&&Number(l.valor)<Number(l.valor_original)).reduce((s,l)=>s+Number(l.valor_original)-Number(l.valor),0);
   const ambos = RF.escopo==='ambos';
   const catsOpt = S.categorias.filter(c=>escs.includes(c.escopo)).sort((a,b)=>a.tipo.localeCompare(b.tipo)||a.nome.localeCompare(b.nome)).map(c=>[c.id,(c.tipo==='receita'?'↑ ':'↓ ')+c.nome+(ambos?` (${c.escopo==='pessoal'?'P':'E'})`:'')]).concat([['∅','Sem categoria']]);
   const contasOpt = S.contas.filter(c=>escs.includes(c.escopo)).map(c=>[c.id,c.nome]).concat([['∅','Sem conta']]);
