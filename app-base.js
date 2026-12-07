@@ -96,12 +96,32 @@ $('#lToggle').onclick = e => { e.preventDefault(); modoCadastro=!modoCadastro; $
   };
   n=F[0].length; apagando=true; setTimeout(passo,2600);
 })();
+// Entrada pelo servidor (função "login"): conta as senhas erradas e, na 5ª seguida, bloqueia a senha e manda o link de nova senha.
+const limparLogin = () => { $('#lSenha').value=''; };
+async function entrarServidor(email, password){
+  let resp;
+  try{ resp=await fetch(SUPABASE_URL+'/functions/v1/login',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT},body:JSON.stringify({acao:'entrar',email,senha:password,volta:location.origin+location.pathname})}); }
+  catch(_){ return {erro:'Sem conexão com o servidor. Confira a internet e tente de novo.'}; }
+  if(resp.status===404) return null; // função ainda não instalada: entra do jeito antigo
+  const j=await resp.json().catch(()=>({erro:'Resposta inválida do servidor.'}));
+  if(j.access_token){ const r=await sb.auth.setSession({access_token:j.access_token, refresh_token:j.refresh_token}); return r.error?{erro:r.error.message}:{}; }
+  if(j.bloqueado) return {erro: (j.agora?'Você errou a senha 5 vezes e o acesso foi bloqueado. ':'Acesso bloqueado por excesso de tentativas. ')+'Enviamos para '+email+' um link para criar uma nova senha (confira também o spam). Se não chegar, clique em "Esqueci minha senha".'};
+  if(j.erro==='senha') return {erro:'E-mail ou senha incorretos. '+(j.restantes===1?'Resta 1 tentativa':'Restam '+j.restantes+' tentativas')+' antes do bloqueio.'};
+  return {erro: traduzErro(j.erro||'Não foi possível entrar.')};
+}
 $('#loginForm').onsubmit = async e => {
-  e.preventDefault(); $('#lErr').textContent='';
-  const email=$('#lEmail').value.trim(), password=$('#lSenha').value;
-  const r = modoCadastro ? await sb.auth.signUp({email,password}) : await sb.auth.signInWithPassword({email,password});
-  if(r.error){ $('#lErr').textContent = traduzErro(r.error.message); return; }
-  if(modoCadastro && !r.data.session){ $('#lErr').style.color='var(--ok)'; $('#lErr').textContent='Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre.'; }
+  e.preventDefault(); const er=$('#lErr'); er.textContent=''; er.style.color='';
+  const email=$('#lEmail').value.trim(), password=$('#lSenha').value; limparLogin();
+  const b=$('#lBtn'); b.disabled=true;
+  try{
+    if(!modoCadastro){
+      const r=await entrarServidor(email, password);
+      if(r){ if(r.erro) er.textContent=r.erro; return; }
+    }
+    const r = modoCadastro ? await sb.auth.signUp({email,password}) : await sb.auth.signInWithPassword({email,password});
+    if(r.error){ er.textContent = traduzErro(r.error.message); return; }
+    if(modoCadastro && !r.data.session){ er.style.color='var(--ok)'; er.textContent='Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre.'; }
+  } finally { b.disabled=false; }
 };
 function traduzErro(m){
   if(/Invalid login/i.test(m)) return 'E-mail ou senha incorretos.';
@@ -109,7 +129,8 @@ function traduzErro(m){
   if(/already registered/i.test(m)) return 'Este e-mail já tem conta.';
   return m;
 }
-$('#logout').onclick = async () => { await sb.auth.signOut(); };
+// ao sair, recarrega a página: não fica senha digitada nem dado nenhum na memória
+$('#logout').onclick = async () => { limparLogin(); await sb.auth.signOut(); location.reload(); };
 /* ===== celular: menu ☰ e tabelas em cartões ===== */
 const ehCelular = () => matchMedia('(max-width:700px)').matches;
 $('#btnMenu').onclick = () => { if(ehCelular()) document.body.classList.toggle('menu-on'); else { const off=document.body.classList.toggle('side-off'); lsSet('fbb_side',off?'off':'on'); } };
@@ -161,11 +182,14 @@ let recuperandoSenha=false;
 sb.auth.onAuthStateChange((_ev, session) => {
   if(_ev==='PASSWORD_RECOVERY' || (_ev==='SIGNED_IN' && VEIO_CONVITE && !recuperandoSenha)){ recuperandoSenha=true; setTimeout(()=>formSenha(true),600); }
   if(session?.user){ if(!S.user || S.user.id!==session.user.id){ S.user=session.user; iniciar(); } }
-  else { S.user=null; $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
+  else { S.user=null; limparLogin(); $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
 });
 
 async function iniciar(){
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+  limparLogin();
+  // zera a contagem de senhas erradas deste e-mail (vale também para quem entrou pelo link de nova senha)
+  sb.auth.getSession().then(({data})=>{ const t=data?.session?.access_token; if(t) fetch(SUPABASE_URL+'/functions/v1/login',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT,'x-user-token':t},body:JSON.stringify({acao:'ok'})}).catch(()=>{}); });
   $('#userEmail').textContent = S.user.email;
   const [rd, rm] = await Promise.all([sb.rpc('dono_id'), sb.rpc('vincular_membro')]);
   S.donoId = rd.data; S.membro = rm.data;
