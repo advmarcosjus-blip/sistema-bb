@@ -97,7 +97,12 @@ $('#lToggle').onclick = e => { e.preventDefault(); modoCadastro=!modoCadastro; $
   n=F[0].length; apagando=true; setTimeout(passo,2600);
 })();
 // Entrada pelo servidor (função "login"): conta as senhas erradas e, na 5ª seguida, bloqueia a senha e manda o link de nova senha.
-const limparLogin = () => { $('#lSenha').value=''; };
+// a senha nunca vem preenchida: o campo fica "somente leitura" até a pessoa tocar nele,
+// e assim o navegador não coloca a senha guardada sozinho
+const limparLogin = () => { const i=$('#lSenha'); i.value=''; i.readOnly=true; };
+$('#lSenha').addEventListener('focus', e => { e.target.readOnly=false; });
+$('#lSenha').addEventListener('pointerdown', e => { e.target.readOnly=false; });
+limparLogin();
 async function entrarServidor(email, password){
   let resp;
   try{ resp=await fetch(SUPABASE_URL+'/functions/v1/login',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT},body:JSON.stringify({acao:'entrar',email,senha:password,volta:location.origin+location.pathname})}); }
@@ -112,6 +117,7 @@ async function entrarServidor(email, password){
 $('#loginForm').onsubmit = async e => {
   e.preventDefault(); const er=$('#lErr'); er.textContent=''; er.style.color='';
   const email=$('#lEmail').value.trim(), password=$('#lSenha').value; limparLogin();
+  if(!email || !password){ er.textContent='Digite o e-mail e a senha.'; return; }
   const b=$('#lBtn'); b.disabled=true;
   try{
     if(!modoCadastro){
