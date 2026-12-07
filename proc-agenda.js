@@ -102,10 +102,18 @@ window.exportarIcs = () => {
 };
 window.concluirComConfirma = (id, el) => {
   const ok=el.checked; el.checked=!ok; const e=byId(S.eventos,id);
-  confirmar(ok?`Você finalizou a tarefa "${e?.titulo||'compromisso'}"?`:`Reabrir: "${e?.titulo||'compromisso'}"?`, ()=>concluirEvento(id,ok), ok?'✓ Sim, finalizei':'↺ Reabrir', 'pri');
+  if(!ok) return confirmar(`Reabrir: "${e?.titulo||'compromisso'}"?`, ()=>concluirEvento(id,false), '↺ Reabrir', 'pri');
+  // finalizar: confirma e pede a data em que a tarefa foi concluída (hoje, se não mudar)
+  abrirModal(`<h3>Finalizar tarefa</h3><p>Você finalizou a tarefa "<b>${esc(e?.titulo||'compromisso')}</b>"?</p>
+    <label class="f" style="max-width:220px"><span>Data da conclusão</span><input type="date" id="cvData" value="${hoje()}" max="${hoje()}"></label><div class="err" id="cvErr"></div>
+    <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="cvOk">✓ Sim, finalizei</button></div>`);
+  $('#cvOk').onclick=async()=>{ const d=$('#cvData').value; if(!dataValida(d)||d>hoje()){ $('#cvErr').textContent='Informe uma data válida, até hoje.'; return; }
+    $('#cvOk').disabled=true; await concluirEvento(id,true,d); fecharModal(); };
 };
-window.concluirEvento = async (id, ok) => {
-  const e=byId(S.eventos,id); const upd={concluido:ok, concluido_em: ok?new Date().toISOString():null};
+// data da conclusão: hoje grava a hora atual; outro dia grava aquele dia
+const conclusaoEm = d => !d || d===hoje() ? new Date().toISOString() : new Date(d+'T12:00:00').toISOString();
+window.concluirEvento = async (id, ok, dataConc) => {
+  const e=byId(S.eventos,id); const upd={concluido:ok, concluido_em: ok?conclusaoEm(dataConc):null};
   await q(sb.from('eventos').update(upd).eq('id',id)); Object.assign(e,upd); toast(ok?'Concluído.':'Reaberto.'); render();
 };
 // dias úteis forenses: pula fins de semana, feriados e o recesso de 20/12 a 20/01 (mesma regra das publicações)
@@ -164,13 +172,14 @@ window.formEvento = (id, pre={}) => {
     <div class="f s2"><span style="display:block;font-size:12.5px;color:var(--ink2);margin-bottom:4px">🔔 Lembretes <a style="cursor:pointer;text-decoration:underline;font-size:12px" onclick="cfgLembretes()">configurar canais</a></span><div style="display:flex;gap:6px 14px;flex-wrap:wrap">${LEMB_OPC.map(([m,t])=>`<label class="chk" style="margin:0"><input type="checkbox" class="eLemb" value="${m}" ${(e.lembretes||[1440]).includes(m)?'checked':''}> ${t}</label>`).join('')}</div><small class="muted" style="font-size:12px">Sem hora marcada, o horário de referência é 7h do dia.</small></div>
     <label class="f s2"><span>Descrição</span><textarea id="eDesc" rows="3" data-rico>${esc(e.descricao||'')}</textarea></label>
   </div><div class="err" id="eErr"></div>
-  <div id="eConfirma" class="hidden" style="background:#eaf6ee;border:1px solid #9fd3b2;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b class="grow">Você finalizou esta tarefa?</b><button class="btn sm" id="eConfNao">Não</button><button class="btn sm" id="eConfSim" style="background:#1e7d4f;color:#fff;border-color:#1e7d4f">✓ Sim, finalizei</button></div>
+  <div id="eConfirma" class="hidden" style="background:#eaf6ee;border:1px solid #9fd3b2;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b class="grow">Você finalizou esta tarefa?</b><label style="display:flex;align-items:center;gap:6px;font-size:13px">Concluída em <input type="date" id="eConcData" value="${hoje()}" max="${hoje()}"></label><button class="btn sm" id="eConfNao">Não</button><button class="btn sm" id="eConfSim" style="background:#1e7d4f;color:#fff;border-color:#1e7d4f">✓ Sim, finalizei</button></div>
   <div class="modal-actions">${id&&pode('agenda','excluir')?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}${id?`<a class="btn" target="_blank" rel="noopener" href="${googleLink(e)}" ${id&&pode('agenda','excluir')?'':'style="margin-right:auto"'}>📅 Google Agenda</a>`:''}<button class="btn" onclick="fecharModal()">Cancelar</button>${id&&pode('agenda','editar')?`<button class="btn" id="eConc">${e.concluido?'↺ Reabrir':'✓ Concluir'}</button>`:''}<button class="btn pri" id="eOk">Salvar</button></div>`,{medio:true});
   const numProc=()=>{ const p=byId(S.processos,$('#eProc').value); const n=p?.numero||''; $('#eNumW').classList.toggle('hidden',!n); $('#eNumT').textContent=n; $('#eNumC').textContent='📋 copiar'; };
   $('#eProc').addEventListener('change',numProc); numProc();
   $('#eNum').onclick=async()=>{ const n=$('#eNumT').textContent; try{ await navigator.clipboard.writeText(n); }catch(_){ const t=document.createElement('textarea'); t.value=n; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } $('#eNumC').textContent='✓ copiado'; toast('Número copiado: '+n); };
   if(!id) $('#eCalc').onclick=()=>{ const n=Number($('#eDU').value); if(!(n>0)) return; const r=somarDiasUteis($('#eBase').value,n); $('#eData').value=r; $('#eCalcR').textContent='→ '+fdata(r); };
-  const concluirJa=async()=>{ modalSujo=false; fecharModal(); await concluirEvento(id,!e.concluido); };
+  const concluirJa=async()=>{ const d=$('#eConcData')?.value; if(!e.concluido && d && (!dataValida(d)||d>hoje())){ toast('Informe uma data de conclusão válida, até hoje.'); return; }
+    modalSujo=false; fecharModal(); await concluirEvento(id,!e.concluido,d); };
   // concluir pede confirmação (fica ao lado do Salvar e é fácil clicar por engano); reabrir não precisa
   if($('#eConc')) $('#eConc').onclick=()=>{ if(e.concluido) return concluirJa(); $('#eConfirma').classList.remove('hidden'); $('#eConfSim').focus(); };
   if($('#eConfSim')){ $('#eConfSim').onclick=concluirJa; $('#eConfNao').onclick=()=>$('#eConfirma').classList.add('hidden'); }
