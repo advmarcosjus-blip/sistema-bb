@@ -370,12 +370,15 @@ function saldoConta(c){
   return s;
 }
 const ehCompraCartao = l => l.tipo!=='transferencia' && byId(S.contas,l.conta_id)?.tipo==='cartao';
+// despesa do escritório paga com cartão pessoal: entra na fatura do cartão (Pessoal), o escritório não paga
+const noCartaoPessoal = l => l.escopo==='escritorio' && l.tipo!=='transferencia' && escConta(l.conta_id)==='pessoal';
 const limiteUsado = c => -saldoConta(c);
 const limiteDisp = c => c.limite ? Number(c.limite) - limiteUsado(c) : null;
 const linhaCartao = c => `<span class="muted" style="font-size:12.5px">usado ${brl(limiteUsado(c))}</span> · <b class="${limiteDisp(c)!=null&&limiteDisp(c)<0?'neg':''}">${limiteDisp(c)!=null?brl(limiteDisp(c))+' disponível':'sem limite cadastrado'}</b>`;
 function statusL(l){
   if(l.pago) return {cls:'ok', t: l.tipo==='receita'?'Recebido':'Pago'};
   if(l.previsto && ehCompraCartao(l)) return l.data<=hoje() ? {cls:'late', t:'Confirmar cobrança'} : {cls:'wait', t:'Previsto'};
+  if(noCartaoPessoal(l) && S.escopo==='escritorio') return {cls:'wait', t:'Cartão pessoal · na fatura'};
   if(ehCompraCartao(l)) return (l.vencimento||l.data)<hoje() ? {cls:'late', t:'Fatura vencida'} : {cls:'wait', t:'Na fatura'};
   const v = l.vencimento || l.data;
   if(v < hoje()) return {cls:'late', t:'Vencido'};

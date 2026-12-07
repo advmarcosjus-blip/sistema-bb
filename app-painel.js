@@ -68,7 +68,7 @@ const PER_IND = {mes:'Mês selecionado', mesant:'Mês anterior', tri:'Trimestre'
 function finBase(){
   const L = lancE().filter(l=>l.tipo!=='transferencia'); const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
   const doMes=L.filter(l=>ym(l.data)===S.mes), rec=doMes.filter(l=>l.tipo==='receita'), desp=doMes.filter(l=>l.tipo==='despesa');
-  const pend=L.filter(l=>!l.pago), venc=pend.filter(l=>(l.vencimento||l.data)<hoje());
+  const pend=L.filter(l=>!l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), venc=pend.filter(l=>(l.vencimento||l.data)<hoje());
   const contas=contasE().filter(c=>c.ativo && c.tipo!=='cartao');
   return {L,sum,doMes,rec,desp,pend,venc,contas};
 }
@@ -259,7 +259,7 @@ function tabelaLanc(L){
 /* ---------- PENDENTES ---------- */
 VIEWS.pendentes = () => {
   PDF.transf=false; if(!['aberto','vencido'].includes(PDF.sit)) PDF.sit='aberto';
-  const L = relDados(PDF).L.filter(l=>!l.pago && l.tipo!=='transferencia');
+  const L = relDados(PDF).L.filter(l=>!l.pago && l.tipo!=='transferencia' && !(S.escopo==='escritorio'&&noCartaoPessoal(l)));
   const venc = L.filter(l=>(l.vencimento||l.data)<hoje());
   const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
   const bloco=(tit,arr)=>`<div class="card"><h3>${tit} · ${brl(sum(arr))}</h3>${arr.length?arr.map(itemPend).join(''):'<div class="empty">Nada aqui.</div>'}</div>`;
@@ -320,7 +320,7 @@ window.exportarFatura = modo => {
   const sitT=l=>(l.tipo==='receita'?'Estorno · ':'')+(l.pago?'Fatura paga':(l.previsto?'Previsto (não confirmado)':'Confirmado'));
   const ftxt=[meses.length>1?'Faturas de '+nomeFat(meses[0])+' a '+nomeFat(meses[meses.length-1]):'Fatura de '+MESES[+meses[0].slice(5)-1]+' de '+meses[0].slice(0,4), FTF.cde||FTF.cate?'Compras de '+(fdata(FTF.cde)||'início')+' a '+(fdata(FTF.cate)||'hoje'):'', FTF.tipo==='compras'?'Só compras':FTF.tipo==='estornos'?'Só estornos':'', FTF.cartao?'Cartão: '+nomeContaA(FTF.cartao):'Todos os cartões', FTF.cat?'Categoria: '+(FTF.cat==='∅'?'sem categoria':nomeCat(FTF.cat)):'', FTF.fav?'Estabelecimento: '+(FTF.fav==='∅'?'sem':nomeFav(FTF.fav)):'',
     {conf:'Só confirmados',prev:'Só previstos',parc:'Só parceladas',fixo:'Só fixos mensais'}[FTF.sit]||'', FTF.vmin||FTF.vmax?'Valor '+(FTF.vmin?'de '+brl(+FTF.vmin):'')+(FTF.vmax?' até '+brl(+FTF.vmax):''):'', FTF.busca?'Busca: '+FTF.busca:''].filter(Boolean);
-  relatorioLista({modo, itens:L, cols:[['fat','Fatura',l=>nomeFat(l._fat)],['cart','Cartão',l=>l._c.nome],['data','Data da compra',l=>fdata(l.data)],['desc','Descrição',l=>l.descricao+(l.recorrente?' (fixo mensal)':l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:'')],
+  relatorioLista({modo, itens:L, cols:[['fat','Fatura',l=>nomeFat(l._fat)],['cart','Cartão',l=>l._c.nome],['data','Data da compra',l=>fdata(l.data)],['desc','Descrição',l=>l.descricao+(l.recorrente?' (fixo mensal)':l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:'')+(l.escopo==='escritorio'&&S.escopo==='pessoal'?' · ESCRITÓRIO':'')],
       ['fav','Estabelecimento',l=>nomeFav(l.favorecido_id)],['cat','Categoria',l=>nomeCat(l.categoria_id)],['sit','Situação',sitT],['obs','Observações',l=>l.obs&&!l.obs.startsWith('fatura:')?textoPuro(l.obs):''],['valor','Valor',l=>(l.tipo==='receita'?-1:1)*Number(l.valor),true]],
     presets:[['simples','Simples',['data','desc','valor']],['completo','Completo',['fat','cart','data','desc','fav','cat','sit','valor']]],
     filtrosTxt:ftxt, lsKey:'fbb_fat_cols', padrao:'fat,cart,data,desc,cat,sit,valor', titulo:'Fatura do cartão de crédito', arquivo:'Fatura', largas:['obs']});
@@ -347,7 +347,7 @@ VIEWS.cartoes = () => {
     const pago = S.lanc.filter(l=>l.tipo==='transferencia' && l.conta_destino_id===c.id && meses.some(m=>l.obs===('fatura:'+m))).reduce((s,l)=>s+Number(l.valor),0);
     const usado = -saldoConta(c);
     const venc = vencFatura(c,mIni);
-    const linha = (l,cinza) => `<tr${cinza?' style="color:#8a8f98"':''}>${multi?`<td>${nomeFat(l._fat)}</td>`:''}<td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}${l.tipo==='receita'?' <span class="pill ok" style="font-size:11px;padding:1px 7px">estorno</span>':''}${l.favorecido_id?`<br><span class="muted" style="font-size:12px">${esc(nomeFav(l.favorecido_id))}</span>`:''}</td><td>${esc(nomeCat(l.categoria_id))}</td><td class="num">${brl(vl(l))}</td><td class="num"><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;
+    const linha = (l,cinza) => `<tr${cinza?' style="color:#8a8f98"':''}>${multi?`<td>${nomeFat(l._fat)}</td>`:''}<td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}${l.escopo==='escritorio'&&S.escopo==='pessoal'?' <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa do escritório paga com este cartão">🏢 Escritório</span>':''}${l.tipo==='receita'?' <span class="pill ok" style="font-size:11px;padding:1px 7px">estorno</span>':''}${l.favorecido_id?`<br><span class="muted" style="font-size:12px">${esc(nomeFav(l.favorecido_id))}</span>`:''}</td><td>${esc(nomeCat(l.categoria_id))}</td><td class="num">${brl(vl(l))}</td><td class="num"><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;
     const nc = multi?4:3;
     return `<div class="card" style="margin-bottom:14px">
       <div class="row" style="margin-bottom:10px"><h3 class="grow" style="margin:0">${esc(c.nome)}</h3>
