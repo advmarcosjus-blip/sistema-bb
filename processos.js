@@ -46,6 +46,7 @@ const AG = {tipo:'', concluidos:false};
 
 window.carregarProc = async () => {
   const vazio = Promise.resolve([]);
+  const assP = window.carregarAssinaturas ? carregarAssinaturas().catch(()=>{}) : null; // junto com o resto, não depois
   const [a,e,m,c,mb] = await Promise.all([
     pode('processos','ver') ? carregarTodos('andamentos','data',false) : vazio,
     pode('agenda','ver') ? carregarTodos('eventos','data') : vazio,
@@ -58,7 +59,7 @@ window.carregarProc = async () => {
   if(ehDono() && lerPref('djen_ultima_busca')!==hoje()) setTimeout(()=>buscarPublicacoes(true).catch(()=>{}), 1500);
   Object.assign(S,{andamentos:a, eventos:e, modelos:m, contratos:c, membros:mb});
   setTimeout(()=>window.gerarAndamentosPub?.().catch(()=>{}), 800);
-  if(window.carregarAssinaturas) await window.carregarAssinaturas();
+  await assP;
 };
 
 window.tituloProc = () => {

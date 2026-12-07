@@ -101,6 +101,8 @@ $('#lToggle').onclick = e => { e.preventDefault(); modoCadastro=!modoCadastro; $
 // e assim o navegador não coloca a senha guardada sozinho
 // endereço da função de login no Supabase (no principal ela foi criada como "swift-handler")
 const LOGIN_FN = SUPABASE_URL+'/functions/v1/'+(AMB_TESTE?'login':'swift-handler');
+// acorda a função de login enquanto a pessoa digita (a primeira chamada do dia demora mais)
+let _aquecido=false; const aquecerLogin = () => { if(_aquecido) return; _aquecido=true; fetch(LOGIN_FN,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT},body:'{"acao":"aquecer"}'}).catch(()=>{}); };
 const limparLogin = () => { const i=$('#lSenha'); i.value=''; i.readOnly=true; };
 $('#lSenha').addEventListener('focus', e => { e.target.readOnly=false; });
 $('#lSenha').addEventListener('pointerdown', e => { e.target.readOnly=false; });
@@ -190,7 +192,7 @@ let recuperandoSenha=false;
 sb.auth.onAuthStateChange((_ev, session) => {
   if(_ev==='PASSWORD_RECOVERY' || (_ev==='SIGNED_IN' && VEIO_CONVITE && !recuperandoSenha)){ recuperandoSenha=true; setTimeout(()=>formSenha(true),600); }
   if(session?.user){ if(!S.user || S.user.id!==session.user.id){ S.user=session.user; iniciar(); } }
-  else { S.user=null; limparLogin(); $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
+  else { S.user=null; limparLogin(); aquecerLogin(); $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
 });
 
 async function iniciar(){
@@ -215,8 +217,18 @@ async function iniciar(){
     S.clientes=cl; S.processos=pr; S.lanc=la;
     $('#userEmail').textContent = (S.membro.nome||'')+' · '+S.user.email;
   } else {
-    // financeiro, preferências e processos carregam em paralelo
-    await Promise.all([ carregar().then(semearCategorias), (async()=>{ await carregarPrefs(); if(window.carregarProc) await carregarProc(); })() ]);
+    // titular: financeiro, preferências, configuração e processos carregam em paralelo.
+    // Abrindo no Financeiro, a tela aparece assim que o financeiro chega; os dados de processos
+    // (agenda, publicações, andamentos, assinaturas) terminam de carregar em segundo plano.
+    const cfgP = window.carregarConfig ? carregarConfig() : null;
+    const prefsP = carregarPrefs();
+    const procP = prefsP.then(()=> window.carregarProc ? carregarProc() : null);
+    await Promise.all([carregar().then(semearCategorias), prefsP, cfgP]);
+    if(S.area==='proc'){ await procP; S.view=S.viewProc; }
+    render();
+    procP.then(()=>{ if(S.area==='proc' || (S.view==='painel' && $('#modal').classList.contains('hidden'))) render(); })
+      .catch(()=>{}).finally(()=>{ if(window.odAposIniciar) odAposIniciar(); });
+    return;
   }
   if(S.papel!=='dono'){ await carregarPrefs(); if(window.carregarProc) await carregarProc(); }
   if(window.carregarConfig) await carregarConfig();
