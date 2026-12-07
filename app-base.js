@@ -225,6 +225,9 @@ async function iniciar(){
   if(window.odAposIniciar) odAposIniciar();
 }
 
+// listas de filtro (Categorias, Situação...): fecham ao clicar fora delas ou apertar Esc
+document.addEventListener('click', e => { document.querySelectorAll('details.ms[open]').forEach(d=>{ if(!d.contains(e.target)) d.open=false; }); });
+document.addEventListener('keydown', e => { if(e.key==='Escape') document.querySelectorAll('details.ms[open]').forEach(d=>d.open=false); });
 /* ================= DADOS ================= */
 // campos com lista de sugestões: ao clicar num campo já preenchido, mostra todas as opções (o valor volta se nada for escolhido)
 document.addEventListener('mousedown', e => { const i = e.target.closest && e.target.closest('input[list]'); if(!i || document.activeElement===i || !i.value) return;

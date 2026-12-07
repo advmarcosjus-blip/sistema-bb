@@ -258,7 +258,7 @@ function tabelaLanc(L){
 
 /* ---------- PENDENTES ---------- */
 VIEWS.pendentes = () => {
-  PDF.transf=false; if(!['aberto','vencido'].includes(PDF.sit)) PDF.sit='aberto';
+  PDF.transf=false; { const st=arrF(PDF.sit).filter(x=>['aberto','vencido'].includes(x)); PDF.sit = st.length ? st : ['aberto']; }
   const L = relDados(PDF).L.filter(l=>!l.pago && l.tipo!=='transferencia' && !(S.escopo==='escritorio'&&noCartaoPessoal(l)));
   const venc = L.filter(l=>(l.vencimento||l.data)<hoje());
   const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);

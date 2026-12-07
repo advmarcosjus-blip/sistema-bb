@@ -439,8 +439,9 @@ const FILTROS = {rel:RF, lanc:LF, pend:PDF};
 const VIEW_DO = {rel:'relatorios', lanc:'lancamentos', pend:'pendentes'};
 FILTROS.hon = HF; VIEW_DO.hon = 'honorarios'; FILTROS.custas = CUF; VIEW_DO.custas = 'custas';
 function nFiltros(ctx){ const F=FILTROS[ctx], P=novoFiltro(FILTRO_PADRAO[ctx]); let n=0;
-  ['tipo','sit','nat','busca','vmin','vmax','parc'].forEach(k=>{ if(F[k]!==P[k]) n++; });
-  ['cats','contas','favs','clis','procs'].forEach(k=>{ if(F[k].length) n++; }); if(F.nf) n++;
+  ['busca','vmin','vmax'].forEach(k=>{ if(F[k]!==P[k]) n++; });
+  ['tipo','sit','nat','parc','nf'].forEach(k=>{ if(JSON.stringify(arrF(F[k]).slice().sort())!==JSON.stringify(arrF(P[k]).slice().sort())) n++; });
+  ['cats','contas','favs','clis','procs'].forEach(k=>{ if(F[k].length) n++; });
   if(F.escopo!=='atual') n++; if(F.preset!==P.preset) n++; return n; }
 function periodoPreset(p, F=RF){
   const h=hoje(), m=S.mes, y=m.slice(0,4), fimMes=x=>{ const [a,b]=x.split('-').map(Number); return x+'-'+String(new Date(a,b,0).getDate()).padStart(2,'0'); };
@@ -455,6 +456,11 @@ function periodoPreset(p, F=RF){
     default: return [F.de||m+'-01', F.ate||fimMes(m)];
   }
 }
+// filtros de várias escolhas: valem como lista (um valor antigo, em texto, vira lista de um item)
+const arrF = v => Array.isArray(v) ? v : (v ? [v] : []);
+const SITF = {pago:l=>l.pago, aberto:l=>!l.pago, vencido:l=>!l.pago&&(l.vencimento||l.data)<hoje(),
+  acrescimo:l=>l.valor_original!=null && Number(l.valor)>Number(l.valor_original), desconto:l=>l.valor_original!=null && Number(l.valor)<Number(l.valor_original)};
+const TIPOF = {receita:'Receitas', despesa:'Despesas', transferencia:'Transferências'};
 const SIT = {pago:'Pagos / recebidos', aberto:'Em aberto', vencido:'Vencidos', acrescimo:'Pagos com acréscimo', desconto:'Pagos a menor'};
 const AGR = {categoria:'Categoria', favorecido:'Favorecido / pagador', cliente:'Cliente', conta:'Conta', mes:'Mês', tipo:'Tipo', situacao:'Situação', natureza:'Natureza do honorário', escopo:'Pessoal x Escritório', dre:'DRE (receitas e despesas por categoria)'};
 function relDados(RF=FILTROS.rel){
@@ -465,22 +471,18 @@ function relDados(RF=FILTROS.rel){
   if(!RF.transf) L=L.filter(l=>l.tipo!=='transferencia');
   if(RF.semCartao) L=L.filter(l=>!ehCompraCartao(l));
   L = L.filter(l=>{ const d=ref(l); return d && d>=de && d<=ate; });
-  if(RF.tipo) L=L.filter(l=>l.tipo===RF.tipo);
-  if(RF.sit==='pago') L=L.filter(l=>l.pago);
-  if(RF.sit==='aberto') L=L.filter(l=>!l.pago);
-  if(RF.sit==='vencido') L=L.filter(l=>!l.pago && (l.vencimento||l.data)<hoje());
-  if(RF.sit==='acrescimo') L=L.filter(l=>l.valor_original!=null && Number(l.valor)>Number(l.valor_original));
-  if(RF.sit==='desconto') L=L.filter(l=>l.valor_original!=null && Number(l.valor)<Number(l.valor_original));
+  { const t=arrF(RF.tipo); if(t.length) L=L.filter(l=>t.includes(l.tipo)); }
+  { const st=arrF(RF.sit).filter(x=>SITF[x]); if(st.length) L=L.filter(l=>st.some(x=>SITF[x](l))); }
   if(RF.cats.length) L=L.filter(l=>RF.cats.includes(l.categoria_id||'∅'));
   if(RF.contas.length) L=L.filter(l=>RF.contas.includes(l.conta_id||'∅')||RF.contas.includes(l.conta_destino_id));
   if(RF.favs.length) L=L.filter(l=>RF.favs.includes(l.favorecido_id||'∅'));
   if(RF.clis.length) L=L.filter(l=>RF.clis.includes(l.cliente_id||'∅'));
-  if(RF.nat) L=L.filter(l=>RF.nat==='∅' ? !l.natureza_honorario : l.natureza_honorario===RF.nat);
+  { const nt=arrF(RF.nat); if(nt.length) L=L.filter(l=>nt.some(n=>n==='∅' ? !l.natureza_honorario : l.natureza_honorario===n)); }
   if(RF.procs.length) L=L.filter(l=>RF.procs.includes(l.processo_id||'∅'));
   if(RF.vmin!=='') L=L.filter(l=>Number(l.valor)>=Number(RF.vmin));
   if(RF.vmax!=='') L=L.filter(l=>Number(l.valor)<=Number(RF.vmax));
-  if(RF.parc==='sim') L=L.filter(l=>l.total_parcelas>1); else if(RF.parc==='nao') L=L.filter(l=>!(l.total_parcelas>1));
-  if(RF.nf==='pend') L=L.filter(nfPendente);
+  { const pc=arrF(RF.parc); if(pc.length===1) L=L.filter(l=>pc[0]==='sim' ? l.total_parcelas>1 : !(l.total_parcelas>1)); }
+  if(arrF(RF.nf).includes('pend')) L=L.filter(nfPendente);
   if(RF.busca){ const b=RF.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+textoPuro(l.obs)+' '+nomeFav(l.favorecido_id)+' '+nomeCli(l.cliente_id)+' '+(byId(S.processos,l.processo_id)?.numero||'')).toLowerCase().includes(b)); }
   const o = RF.ordem;
   L.sort((a,b)=> o==='valor' ? Number(b.valor)-Number(a.valor) : o==='desc' ? a.descricao.localeCompare(b.descricao) : o==='data_desc' ? (ref(b)||'').localeCompare(ref(a)||'') : (ref(a)||'').localeCompare(ref(b)||''));
@@ -500,13 +502,13 @@ function chaveGrupo(l, ref){
   }
 }
 function multiSel(key, rotulo, opts, ctx='rel'){
-  const sel=FILTROS[ctx][key];
+  const sel=arrF(FILTROS[ctx][key]);
   return `<details class="ms"><summary>${rotulo}${sel.length?` <b>(${sel.length})</b>`:''}</summary><div class="ms-box">
     <input placeholder="Filtrar..." oninput="this.parentElement.querySelectorAll('label').forEach(x=>x.style.display=x.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none')">
     ${opts.map(([v,t])=>`<label><input type="checkbox" value="${v}" ${sel.includes(v)?'checked':''} onchange="msToggle('${ctx}','${key}','${v}',this.checked)"> ${esc(t)}</label>`).join('')}
     ${sel.length?`<button class="btn sm" style="margin-top:6px" onclick="FILTROS['${ctx}']['${key}']=[];VIEWS[VIEW_DO['${ctx}']]()">Limpar</button>`:''}</div></details>`;
 }
-window.msToggle=(ctx,k,v,on)=>{ const F=FILTROS[ctx]; F[k]=on?[...new Set([...F[k],v])]:F[k].filter(x=>x!==v); relAtualizar(ctx); };
+window.msToggle=(ctx,k,v,on)=>{ const F=FILTROS[ctx], a=arrF(F[k]); F[k]=on?[...new Set([...a,v])]:a.filter(x=>x!==v); relAtualizar(ctx); };
 let relTimer; function relAtualizar(ctx='rel'){ clearTimeout(relTimer); relTimer=setTimeout(()=>{
   const abertos=[...document.querySelectorAll('details.ms')].map(d=>d.open), foco=document.activeElement, fid=foco?.dataset?.fid, pos=foco?.selectionStart;
   if(['mes','mesant','tri','sem','ano','12m'].includes(FILTROS[ctx].preset)===$('#periodoBox').classList.contains('hidden')) render(); else VIEWS[VIEW_DO[ctx]]();
@@ -525,17 +527,17 @@ window.relDrill=(k)=>{
 };
 function relResumoTexto(de,ate,RF=FILTROS.rel){
   const p=[`Período ${fdata(de)} a ${fdata(ate)}`, `regime de ${RF.regime==='caixa'?'caixa (data do pagamento)':RF.regime==='vencimento'?'vencimento':'competência'}`, RF.escopo==='ambos'?'Pessoal + Escritório':(S.escopo==='pessoal'?'Pessoal':'Escritório')];
-  if(RF.tipo) p.push({receita:'só receitas',despesa:'só despesas',transferencia:'só transferências'}[RF.tipo]);
-  if(RF.sit) p.push(SIT[RF.sit]);
+  if(arrF(RF.tipo).length) p.push('tipo: '+arrF(RF.tipo).map(t=>TIPOF[t]||t).join(', ').toLowerCase());
+  if(arrF(RF.sit).length) p.push('situação: '+arrF(RF.sit).map(x=>SIT[x]||x).join(', ').toLowerCase());
   if(RF.cats.length) p.push('categorias: '+RF.cats.map(c=>c==='∅'?'sem categoria':nomeCat(c)).join(', '));
   if(RF.favs.length) p.push('favorecidos: '+RF.favs.map(c=>c==='∅'?'sem favorecido':nomeFav(c)).join(', '));
   if(RF.clis.length) p.push('clientes: '+RF.clis.map(c=>c==='∅'?'sem cliente':nomeCli(c)).join(', '));
   if(RF.contas.length) p.push('contas: '+RF.contas.map(c=>c==='∅'?'sem conta':nomeConta(c)).join(', '));
-  if(RF.nat) p.push('honorário: '+(NAT[RF.nat]||'não é honorário'));
+  if(arrF(RF.nat).length) p.push('honorário: '+arrF(RF.nat).map(n=>NAT[n]||'não é honorário').join(', ').toLowerCase());
   if(RF.procs.length) p.push('processos: '+RF.procs.map(c=>c==='∅'?'sem processo':(byId(S.processos,c)?.numero||'processo')).join(', '));
   if(RF.vmin!==''||RF.vmax!=='') p.push('valor '+(RF.vmin!==''?'a partir de '+brl(RF.vmin):'')+(RF.vmin!==''&&RF.vmax!==''?' e ':'')+(RF.vmax!==''?'até '+brl(RF.vmax):''));
-  if(RF.parc) p.push(RF.parc==='sim'?'só parcelados':'só à vista');
-  if(RF.nf==='pend') p.push('só com NF pendente');
+  if(arrF(RF.parc).length===1) p.push(arrF(RF.parc)[0]==='sim'?'só parcelados':'só à vista');
+  if(arrF(RF.nf).includes('pend')) p.push('só com NF pendente');
   if(RF.busca) p.push(`busca "${RF.busca}"`);
   return p.join(' · ');
 }
@@ -556,17 +558,17 @@ function painelFiltros(ctx){
       <select onchange="relSet('escopo',this.value,'${ctx}')"><option value="atual" ${RF.escopo==='atual'?'selected':''}>Só ${S.escopo==='pessoal'?'Pessoal':'Escritório'}</option><option value="ambos" ${ambos?'selected':''}>Pessoal + Escritório</option></select>
     </div>
     <div class="filters" style="margin-bottom:8px">
-      <select onchange="relSet('tipo',this.value,'${ctx}')"><option value="">Receitas e despesas</option><option value="receita" ${RF.tipo==='receita'?'selected':''}>Só receitas</option><option value="despesa" ${RF.tipo==='despesa'?'selected':''}>Só despesas</option><option value="transferencia" ${RF.tipo==='transferencia'?'selected':''}>Só transferências</option></select>
-      <select onchange="relSet('sit',this.value,'${ctx}')"><option value="">Qualquer situação</option>${Object.entries(SIT).filter(([v])=>!pend||['aberto','vencido'].includes(v)).map(([v,t])=>`<option value="${v}" ${RF.sit===v?'selected':''}>${t}</option>`).join('')}</select>
+      ${multiSel('tipo','Tipo',Object.entries(TIPOF),ctx)}
+      ${multiSel('sit','Situação',Object.entries(SIT).filter(([v])=>!pend||['aberto','vencido'].includes(v)),ctx)}
       ${multiSel('cats','Categorias',catsOpt,ctx)}
       ${multiSel('favs','Favorecidos / pagadores',favsOpt,ctx)}
       ${multiSel('contas','Contas',contasOpt,ctx)}
       ${temEsc?multiSel('clis','Clientes',clisOpt,ctx):''}
-      ${temEsc?`<select onchange="relSet('nat',this.value,'${ctx}')"><option value="">Honorários: todos</option>${Object.entries(NAT).map(([v,t])=>`<option value="${v}" ${RF.nat===v?'selected':''}>Honorário ${t.toLowerCase()}</option>`).join('')}<option value="∅" ${RF.nat==='∅'?'selected':''}>Não é honorário</option></select>`:''}
+      ${temEsc?multiSel('nat','Honorários',Object.entries(NAT).map(([v,t])=>[v,'Honorário '+t.toLowerCase()]).concat([['∅','Não é honorário']]),ctx):''}
       ${temEsc?multiSel('procs','Processos',procsOpt,ctx):''}
       <span class="muted">Valor de</span><input type="number" step="0.01" min="0" data-fid="vmin-${ctx}" value="${RF.vmin}" placeholder="mín." style="width:95px" onchange="relSet('vmin',this.value,'${ctx}')"><span class="muted">a</span><input type="number" step="0.01" min="0" data-fid="vmax-${ctx}" value="${RF.vmax}" placeholder="máx." style="width:95px" onchange="relSet('vmax',this.value,'${ctx}')">
-      <select onchange="relSet('parc',this.value,'${ctx}')"><option value="">Parcelados e à vista</option><option value="sim" ${RF.parc==='sim'?'selected':''}>Só parcelados</option><option value="nao" ${RF.parc==='nao'?'selected':''}>Só à vista</option></select>
-      ${temEsc?`<select onchange="relSet('nf',this.value,'${ctx}')" title="Receitas declaradas, já recebidas, sem nota fiscal emitida"><option value="">Com e sem NF pendente</option><option value="pend" ${RF.nf==='pend'?'selected':''}>Só NF pendente</option></select>`:''}
+      ${multiSel('parc','Parcelamento',[['sim','Parcelados'],['nao','À vista']],ctx)}
+      ${temEsc?multiSel('nf','Nota fiscal',[['pend','Só NF pendente']],ctx):''}
       <input data-fid="busca-${ctx}" placeholder="Buscar descrição, favorecido, nº do processo..." value="${esc(RF.busca)}" oninput="FILTROS['${ctx}'].busca=this.value;relAtualizar('${ctx}')" style="min-width:240px">
       ${pend?'':`<label class="chk" style="margin:0"><input type="checkbox" ${RF.transf?'checked':''} onchange="relSet('transf',this.checked,'${ctx}')"> Incluir transferências</label>`}
     </div>
@@ -647,10 +649,11 @@ VIEWS.relatorios = () => {
 };
 /* ===== Fluxo de caixa: saldo inicial + entradas − saídas = saldo final, só o que foi pago/recebido ===== */
 /* filtros de conteúdo (categoria, cliente, situação etc.): com eles ativos, o fluxo mostra só o movimento filtrado, sem saldo de conta */
-const relFiltroConteudo = RF => !!(RF.tipo||(RF.sit&&RF.sit!=='pago')||RF.cats.length||RF.favs.length||RF.clis.length||RF.nat||RF.procs.length||RF.vmin!==''||RF.vmax!==''||RF.parc||RF.nf||RF.busca);
+const relFiltroConteudo = RF => !!(arrF(RF.tipo).length||arrF(RF.sit).some(x=>x!=='pago')||RF.cats.length||RF.favs.length||RF.clis.length||arrF(RF.nat).length||RF.procs.length||RF.vmin!==''||RF.vmax!==''||arrF(RF.parc).length||arrF(RF.nf).length||RF.busca);
 function fluxoDoRelatorio(RF, de, ate, escs){
-  const Lc = relDados({...RF, regime:'caixa', sit: RF.sit==='aberto'||RF.sit==='vencido' ? RF.sit : ''}).L;
-  const Lp = relDados({...RF, regime:'vencimento', sit: RF.sit==='pago' ? 'pago' : 'aberto'}).L.filter(l=>!l.pago);
+  const sits=arrF(RF.sit), ab=['aberto','vencido'], sitPg=sits.filter(x=>!ab.includes(x)), sitAb=sits.filter(x=>ab.includes(x));
+  const Lc = sits.length && !sitPg.length ? [] : relDados({...RF, regime:'caixa', sit: sitPg}).L;
+  const Lp = sits.length && !sitAb.length ? [] : relDados({...RF, regime:'vencimento', sit: sitAb.includes('aberto')||!sitAb.length ? ['aberto'] : ['vencido']}).L.filter(l=>!l.pago);
   return fluxoCaixa(RF.preset==='tudo'?null:de, ate, escs, RF.contas.filter(x=>x!=='∅'), {Lc, Lp, conteudo:relFiltroConteudo(RF)});
 }
 function fluxoCaixa(de, ate, escs, contasSel, filt=null){
