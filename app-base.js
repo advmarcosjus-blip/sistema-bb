@@ -99,13 +99,15 @@ $('#lToggle').onclick = e => { e.preventDefault(); modoCadastro=!modoCadastro; $
 // Entrada pelo servidor (função "login"): conta as senhas erradas e, na 5ª seguida, bloqueia a senha e manda o link de nova senha.
 // a senha nunca vem preenchida: o campo fica "somente leitura" até a pessoa tocar nele,
 // e assim o navegador não coloca a senha guardada sozinho
+// endereço da função de login no Supabase (no principal ela foi criada como "swift-handler")
+const LOGIN_FN = SUPABASE_URL+'/functions/v1/'+(AMB_TESTE?'login':'swift-handler');
 const limparLogin = () => { const i=$('#lSenha'); i.value=''; i.readOnly=true; };
 $('#lSenha').addEventListener('focus', e => { e.target.readOnly=false; });
 $('#lSenha').addEventListener('pointerdown', e => { e.target.readOnly=false; });
 limparLogin();
 async function entrarServidor(email, password){
   let resp;
-  try{ resp=await fetch(SUPABASE_URL+'/functions/v1/login',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT},body:JSON.stringify({acao:'entrar',email,senha:password,volta:location.origin+location.pathname})}); }
+  try{ resp=await fetch(LOGIN_FN,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT},body:JSON.stringify({acao:'entrar',email,senha:password,volta:location.origin+location.pathname})}); }
   catch(_){ return null; } // função fora do ar ou não instalada: entra do jeito antigo (ninguém fica sem acesso)
   if(!resp.ok && resp.status!==400) return null;
   const j=await resp.json().catch(()=>({erro:'Resposta inválida do servidor.'}));
@@ -195,7 +197,7 @@ async function iniciar(){
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   limparLogin();
   // zera a contagem de senhas erradas deste e-mail (vale também para quem entrou pelo link de nova senha)
-  sb.auth.getSession().then(({data})=>{ const t=data?.session?.access_token; if(t) fetch(SUPABASE_URL+'/functions/v1/login',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT,'x-user-token':t},body:JSON.stringify({acao:'ok'})}).catch(()=>{}); });
+  sb.auth.getSession().then(({data})=>{ const t=data?.session?.access_token; if(t) fetch(LOGIN_FN,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT,'x-user-token':t},body:JSON.stringify({acao:'ok'})}).catch(()=>{}); });
   $('#userEmail').textContent = S.user.email;
   const [rd, rm] = await Promise.all([sb.rpc('dono_id'), sb.rpc('vincular_membro')]);
   S.donoId = rd.data; S.membro = rm.data;
