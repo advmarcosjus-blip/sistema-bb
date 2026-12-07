@@ -46,15 +46,15 @@ const AG = {tipo:'', concluidos:false};
 
 window.carregarProc = async () => {
   const vazio = Promise.resolve([]);
-  const assP = window.carregarAssinaturas ? carregarAssinaturas().catch(()=>{}) : null; // junto com o resto, não depois
+  const assP = window.carregarAssinaturas ? tm('Assinaturas', carregarAssinaturas()).catch(()=>{}) : null; // junto com o resto, não depois
   const [a,e,m,c,mb] = await Promise.all([
-    pode('processos','ver') ? carregarTodos('andamentos','data',false) : vazio,
-    pode('agenda','ver') ? carregarTodos('eventos','data') : vazio,
-    (pode('documentos','gerar')||pode('modelos','gerenciar')) ? q(sb.from('modelos').select('*').order('ordem').order('nome')) : vazio,
-    pode('contratos','ver') ? q(sb.from('contratos').select('*').order('created_at',{ascending:false})) : vazio,
-    ehDono() ? q(sb.from('membros').select('*').order('nome')) : vazio,
-    pode('processos','ver') ? q(sb.from('etiquetas').select('*').order('nome')) : vazio,
-    pode('agenda','ver') ? sb.from('publicacoes').select('*').order('data_disp',{ascending:false}).limit(1000).then(r=>r.error?[]:r.data) : vazio,
+    pode('processos','ver') ? tm('Andamentos', carregarTodos('andamentos','data',false)) : vazio,
+    pode('agenda','ver') ? tm('Agenda', carregarTodos('eventos','data')) : vazio,
+    (pode('documentos','gerar')||pode('modelos','gerenciar')) ? tm('Modelos de documentos', q(sb.from('modelos').select('*').order('ordem').order('nome'))) : vazio,
+    pode('contratos','ver') ? tm('Contratos', q(sb.from('contratos').select('*').order('created_at',{ascending:false}))) : vazio,
+    ehDono() ? tm('Usuários', q(sb.from('membros').select('*').order('nome'))) : vazio,
+    pode('processos','ver') ? tm('Etiquetas', q(sb.from('etiquetas').select('*').order('nome'))) : vazio,
+    pode('agenda','ver') ? tm('Publicações', sb.from('publicacoes').select('*').order('data_disp',{ascending:false}).limit(1000).then(r=>r.error?[]:r.data)) : vazio,
   ]).then(r=>{ S.etiquetas=r[5]; S.publicacoes=r[6]||[]; return r; });
   if(ehDono() && lerPref('djen_ultima_busca')!==hoje()) setTimeout(()=>buscarPublicacoes(true).catch(()=>{}), 1500);
   Object.assign(S,{andamentos:a, eventos:e, modelos:m, contratos:c, membros:mb});

@@ -101,6 +101,15 @@ $('#lToggle').onclick = e => { e.preventDefault(); modoCadastro=!modoCadastro; $
 // e assim o navegador não coloca a senha guardada sozinho
 // endereço da função de login no Supabase (no principal ela foi criada como "swift-handler")
 const LOGIN_FN = SUPABASE_URL+'/functions/v1/'+(AMB_TESTE?'login':'swift-handler');
+// Medidor de tempo do carregamento: abra o sistema com ?tempo no fim do endereço para ver quanto cada etapa demorou.
+const TEMPOS=[]; let T_CLIQUE=null;
+const tm = (k,p) => { const t=performance.now(); const fim=x=>{ TEMPOS.push([k+(Array.isArray(x)?` (${x.length})`:''),Math.round(performance.now()-t)]); return x; };
+  return Promise.resolve(p).then(fim, e=>{ fim(); throw e; }); };
+function mostrarTempos(fase){ if(!/tempo/.test(location.search+location.hash)) return;
+  let box=document.getElementById('tempoBox'); if(!box){ box=document.createElement('div'); box.id='tempoBox'; box.style.cssText='position:fixed;right:10px;bottom:10px;z-index:99999;background:#fff;border:2px solid #1d3a7a;border-radius:8px;padding:10px 12px;font:12px/1.5 system-ui;max-height:70vh;overflow:auto;box-shadow:0 4px 18px #0003;min-width:260px'; document.body.appendChild(box); }
+  const lin=TEMPOS.map(([k,v])=>`<div style="display:flex;gap:12px;justify-content:space-between"><span>${esc(k)}</span><b style="color:${v>2000?'#b42318':v>800?'#9a6700':'#1a7f37'}">${(v/1000).toFixed(1).replace('.',',')} s</b></div>`).join('');
+  const agora=performance.now();
+  box.innerHTML=`<b>Tempos de carregamento</b><div style="color:#666;margin-bottom:6px">${esc(fase)} · desde a abertura da página: ${(agora/1000).toFixed(1).replace('.',',')} s${T_CLIQUE!=null?` · desde o clique em Entrar: ${((agora-T_CLIQUE)/1000).toFixed(1).replace('.',',')} s`:''}</div>${lin}<div style="color:#666;margin-top:6px">Tire um print e mande ao Claude. <a href="#" onclick="this.closest('#tempoBox').remove();return false">fechar</a></div>`; }
 // acorda a função de login enquanto a pessoa digita (a primeira chamada do dia demora mais)
 let _aquecido=false; const aquecerLogin = () => { if(_aquecido) return; _aquecido=true; fetch(LOGIN_FN,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT},body:'{"acao":"aquecer"}'}).catch(()=>{}); };
 const limparLogin = () => { const i=$('#lSenha'); i.value=''; i.readOnly=true; };
@@ -109,17 +118,17 @@ $('#lSenha').addEventListener('pointerdown', e => { e.target.readOnly=false; });
 limparLogin();
 async function entrarServidor(email, password){
   let resp;
-  try{ resp=await fetch(LOGIN_FN,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT},body:JSON.stringify({acao:'entrar',email,senha:password,volta:location.origin+location.pathname})}); }
+  try{ resp=await tm('Login: conferir senha no servidor', fetch(LOGIN_FN,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT},body:JSON.stringify({acao:'entrar',email,senha:password,volta:location.origin+location.pathname})})); }
   catch(_){ return null; } // função fora do ar ou não instalada: entra do jeito antigo (ninguém fica sem acesso)
   if(!resp.ok && resp.status!==400) return null;
   const j=await resp.json().catch(()=>({erro:'Resposta inválida do servidor.'}));
-  if(j.access_token){ const r=await sb.auth.setSession({access_token:j.access_token, refresh_token:j.refresh_token}); return r.error?{erro:r.error.message}:{}; }
+  if(j.access_token){ const r=await tm('Login: abrir a sessão', sb.auth.setSession({access_token:j.access_token, refresh_token:j.refresh_token})); return r.error?{erro:r.error.message}:{}; }
   if(j.bloqueado) return {erro: (j.agora?'Você errou a senha 5 vezes e o acesso foi bloqueado. ':'Acesso bloqueado por excesso de tentativas. ')+'Enviamos para '+email+' um link para criar uma nova senha (confira também o spam). Se não chegar, clique em "Esqueci minha senha".'};
   if(j.erro==='senha') return {erro:'E-mail ou senha incorretos. '+(j.restantes===1?'Resta 1 tentativa':'Restam '+j.restantes+' tentativas')+' antes do bloqueio.'};
   return {erro: traduzErro(j.erro||'Não foi possível entrar.')};
 }
 $('#loginForm').onsubmit = async e => {
-  e.preventDefault(); const er=$('#lErr'); er.textContent=''; er.style.color='';
+  e.preventDefault(); const er=$('#lErr'); er.textContent=''; er.style.color=''; T_CLIQUE=performance.now();
   const email=$('#lEmail').value.trim(), password=$('#lSenha').value; limparLogin();
   if(!email || !password){ er.textContent='Digite o e-mail e a senha.'; return; }
   const b=$('#lBtn'); b.disabled=true;
@@ -128,7 +137,7 @@ $('#loginForm').onsubmit = async e => {
       const r=await entrarServidor(email, password);
       if(r){ if(r.erro) er.textContent=r.erro; return; }
     }
-    const r = modoCadastro ? await sb.auth.signUp({email,password}) : await sb.auth.signInWithPassword({email,password});
+    const r = modoCadastro ? await sb.auth.signUp({email,password}) : await tm('Login direto', sb.auth.signInWithPassword({email,password}));
     if(r.error){ er.textContent = traduzErro(r.error.message); return; }
     if(modoCadastro && !r.data.session){ er.style.color='var(--ok)'; er.textContent='Conta criada. Confirme pelo link enviado ao seu e-mail e depois entre.'; }
   } finally { b.disabled=false; }
@@ -201,7 +210,7 @@ async function iniciar(){
   // zera a contagem de senhas erradas deste e-mail (vale também para quem entrou pelo link de nova senha)
   sb.auth.getSession().then(({data})=>{ const t=data?.session?.access_token; if(t) fetch(LOGIN_FN,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+SUPABASE_ANON_JWT,apikey:SUPABASE_ANON_JWT,'x-user-token':t},body:JSON.stringify({acao:'ok'})}).catch(()=>{}); });
   $('#userEmail').textContent = S.user.email;
-  const [rd, rm] = await Promise.all([sb.rpc('dono_id'), sb.rpc('vincular_membro')]);
+  const [rd, rm] = await tm('Permissões do usuário', Promise.all([sb.rpc('dono_id'), sb.rpc('vincular_membro')]));
   S.donoId = rd.data; S.membro = rm.data;
   S.papel = S.user.id===S.donoId ? 'dono' : (S.membro && S.membro.ativo ? 'membro' : 'sem');
   if(S.papel==='sem'){
@@ -220,14 +229,15 @@ async function iniciar(){
     // titular: financeiro, preferências, configuração e processos carregam em paralelo.
     // Abrindo no Financeiro, a tela aparece assim que o financeiro chega; os dados de processos
     // (agenda, publicações, andamentos, assinaturas) terminam de carregar em segundo plano.
-    const cfgP = window.carregarConfig ? carregarConfig() : null;
-    const prefsP = carregarPrefs();
-    const procP = prefsP.then(()=> window.carregarProc ? carregarProc() : null);
-    await Promise.all([carregar().then(semearCategorias), prefsP, cfgP]);
+    const cfgP = window.carregarConfig ? tm('Configurações', carregarConfig()) : null;
+    const prefsP = tm('Preferências', carregarPrefs());
+    const procP = tm('Processos (tudo)', prefsP.then(()=> window.carregarProc ? carregarProc() : null));
+    await Promise.all([tm('Financeiro (tudo)', carregar().then(semearCategorias)), prefsP, cfgP]);
     if(S.area==='proc'){ await procP; S.view=S.viewProc; }
-    render();
+    await tm('Desenhar a tela', Promise.resolve().then(render));
+    mostrarTempos('tela aberta');
     procP.then(()=>{ if(S.area==='proc' || (S.view==='painel' && $('#modal').classList.contains('hidden'))) render(); })
-      .catch(()=>{}).finally(()=>{ if(window.odAposIniciar) odAposIniciar(); });
+      .catch(()=>{}).finally(()=>{ mostrarTempos('tudo carregado'); if(window.odAposIniciar) odAposIniciar(); });
     return;
   }
   if(S.papel!=='dono'){ await carregarPrefs(); if(window.carregarProc) await carregarProc(); }
@@ -249,17 +259,17 @@ document.addEventListener('focusout', e => { const i = e.target; if(!i.matches |
 async function q(p){ const r = await p; if(r.error){ toast(/clientes_documento_unico/.test(r.error.message) ? 'Já existe cliente cadastrado com este CPF/CNPJ.' : /processos_numero_unico/.test(r.error.message) ? 'Este processo já está cadastrado.' : /etiquetas_nome_unico|etiquetas_user_id_nome_key/.test(r.error.message) ? 'Já existe uma etiqueta com esse nome.' : 'Erro: '+r.error.message); throw r.error; } return r.data; }
 async function carregar(){
   const [c,cat,cl,pr,so,me,fv,la] = await Promise.all([
-    q(sb.from('contas').select('*').order('nome')),
-    q(sb.from('categorias').select('*').order('nome')),
-    carregarTodos('clientes','nome'),
-    carregarTodos('processos','numero'),
-    q(sb.from('socios').select('*').order('nome')),
-    q(sb.from('metas').select('*').order('prazo')),
-    q(sb.from('favorecidos').select('*').order('nome')),
-    carregarLanc()
+    tm('Contas', q(sb.from('contas').select('*').order('nome'))),
+    tm('Categorias', q(sb.from('categorias').select('*').order('nome'))),
+    tm('Clientes', carregarTodos('clientes','nome')),
+    tm('Processos (cadastro)', carregarTodos('processos','numero')),
+    tm('Sócios', q(sb.from('socios').select('*').order('nome'))),
+    tm('Metas', q(sb.from('metas').select('*').order('prazo'))),
+    tm('Favorecidos', q(sb.from('favorecidos').select('*').order('nome'))),
+    tm('Lançamentos', carregarLanc())
   ]);
   Object.assign(S,{contas:c,categorias:cat,clientes:cl,processos:pr,socios:so,metas:me,favorecidos:fv,lanc:la});
-  await estenderRecorrentes();
+  await tm('Lançamentos fixos (meses seguintes)', estenderRecorrentes());
 }
 /* despesa/receita fixa mensal sem prazo: mantém lançamentos gerados até 12 meses à frente */
 const REC_HORIZ=12;
