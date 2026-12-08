@@ -65,8 +65,10 @@ const msLer = id => [...document.querySelectorAll('#'+id+' input:checked')].map(
 
 /* ---------- widgets do financeiro ---------- */
 const PER_IND = {mes:'Mês selecionado', mesant:'Mês anterior', tri:'Trimestre', ano:'Ano', '12m':'Últimos 12 meses', tudo:'Todo o período', prox30:'Vencendo nos próximos 30 dias', prox7:'Vencendo nos próximos 7 dias'};
+// no Pessoal, receita na categoria "P/ pagar contas" é só dinheiro de passagem: não entra nos números do painel
+const soPassagem = l => S.escopo==='pessoal' && l.tipo==='receita' && l.categoria_id && (byId(S.categorias,l.categoria_id)?.nome||'').normalize('NFD').replace(/[^a-z]/gi,'').toLowerCase().includes('pagarcontas');
 function finBase(){
-  const L = lancE().filter(l=>l.tipo!=='transferencia'); const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
+  const L = lancE().filter(l=>l.tipo!=='transferencia' && !soPassagem(l)); const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
   const doMes=L.filter(l=>ym(l.data)===S.mes), rec=doMes.filter(l=>l.tipo==='receita'), desp=doMes.filter(l=>l.tipo==='despesa');
   const pend=L.filter(l=>!l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), venc=pend.filter(l=>(l.vencimento||l.data)<hoje());
   const contas=contasE().filter(c=>c.ativo && c.tipo!=='cartao');
