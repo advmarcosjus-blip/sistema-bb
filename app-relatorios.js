@@ -472,7 +472,7 @@ function relDados(RF=FILTROS.rel){
   if(RF.semCartao) L=L.filter(l=>!ehCompraCartao(l));
   // relatórios: despesas de outras pessoas e custas reembolsáveis seguem a caixinha (a lista de lançamentos e os pendentes mostram tudo)
   const tercSel=RF.terc||[];
-  if(tercSel.length) L=L.filter(l=>deTerceiro(l) && tercSel.includes(l.terceiro.trim()));
+  if(tercSel.length) L=L.filter(l=>l.escopo==='pessoal' && l.terceiro && (l.tipo==='despesa'||l.devolucao_de) && tercSel.includes(l.terceiro.trim()));
   else if(RF===FILTROS.rel && !inclTerc()) L=L.filter(l=>!ehDeTerc(l));
   L = L.filter(l=>{ const d=ref(l); return d && d>=de && d<=ate; });
   { const t=arrF(RF.tipo); if(t.length) L=L.filter(l=>t.includes(l.tipo)); }

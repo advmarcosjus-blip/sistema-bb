@@ -71,32 +71,44 @@ const PER_IND = {mes:'Mês selecionado', mesant:'Mês anterior', tri:'Trimestre'
 const soPassagem = l => S.escopo==='pessoal' && l.tipo==='receita' && l.categoria_id && (byId(S.categorias,l.categoria_id)?.nome||'').normalize('NFD').replace(/[^a-z]/gi,'').toLowerCase().includes('pagarcontas');
 // despesa de outra pessoa paga na minha conta/cartão: sai do dinheiro, mas não é gasto meu
 const deTerceiro = l => l.escopo==='pessoal' && l.tipo==='despesa' && !!l.terceiro;
-const pillTerc = l => l.terceiro && l.escopo==='pessoal' ? ` <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa de outra pessoa: não entra nas suas despesas">👤 ${esc(l.terceiro)}</span>` : '';
+// devolução: receita criada quando a pessoa devolve o dinheiro (ligada à despesa por devolucao_de)
+const devolucaoDe = id => S.lanc.find(x=>x.devolucao_de===id);
+const pillTerc = l => { if(!l.terceiro || l.escopo!=='pessoal') return '';
+  const st = l.tipo==='despesa' ? (devolucaoDe(l.id)?' · ✓ devolvido':' · a devolver') : l.devolucao_de ? ' · devolução' : '';
+  return ` <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa de outra pessoa: não entra nas suas despesas">👤 ${esc(l.terceiro)}${st}</span>`; };
 // custa reembolsável e o reembolso dela: o escritório só adianta e recebe de volta; não é gasto nem ganho
 const reembPassagem = l => l.escopo==='escritorio' && ((l.tipo==='despesa' && l.reembolsavel) || (l.tipo==='receita' && !!l.reembolso_de));
 // caixinha "Incluir despesas de outras pessoas / custas reembolsáveis" (painel e relatórios; padrão: desmarcada, lembrada no aparelho)
-const ehDeTerc = l => deTerceiro(l) || reembPassagem(l);
+const ehDeTerc = l => deTerceiro(l) || reembPassagem(l) || (l.tipo==='receita' && !!l.devolucao_de);
 const inclTerc = () => lsGet('fbb_incl_terc','0')==='1';
 window.setInclTerc = v => { lsSet('fbb_incl_terc', v?'1':'0'); render(); };
 const rotuloTerc = escs => escs.includes('pessoal')&&escs.includes('escritorio') ? 'Incluir despesas de outras pessoas e custas reembolsáveis' : escs.includes('escritorio') ? 'Incluir custas reembolsáveis' : 'Incluir despesas de outras pessoas';
+// pendentes vindos do painel: mesmo recorte do quadro (até o fim do mês selecionado, com atrasados)
+function pendAteMes(){ const [a,b]=S.mes.split('-').map(Number); PDF.preset='pers'; PDF.de='2000-01-01'; PDF.ate=S.mes+'-'+String(new Date(a,b,0).getDate()).padStart(2,'0'); }
 function finBase(){
   // desmarcada: o que é de outra pessoa (ou custa reembolsável) sai de tudo; marcada: entra em tudo
   const L = lancE().filter(l=>l.tipo!=='transferencia' && !soPassagem(l) && (inclTerc() || !ehDeTerc(l))), Ltodos = L; const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
   const doMes=L.filter(l=>ym(l.data)===S.mes), rec=doMes.filter(l=>l.tipo==='receita'), desp=doMes.filter(l=>l.tipo==='despesa');
-  const pend=Ltodos.filter(l=>!l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), venc=pend.filter(l=>(l.vencimento||l.data)<hoje());
+  // a receber / a pagar: o que vence até o fim do mês selecionado (inclui atrasados); parcelas de meses futuros ficam de fora
+  const [ya,ma]=S.mes.split('-').map(Number), fimM=S.mes+'-'+String(new Date(ya,ma,0).getDate()).padStart(2,'0');
+  const pendTodos=Ltodos.filter(l=>!l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), pend=pendTodos.filter(l=>(l.vencimento||l.data)<=fimM), venc=pendTodos.filter(l=>(l.vencimento||l.data)<hoje());
+  // com a caixinha marcada, o que outras pessoas ainda te devem entra no "a receber"
+  const devSet=new Set(S.lanc.filter(x=>x.devolucao_de).map(x=>x.devolucao_de));
+  const aDevolver = inclTerc() ? lancE().filter(l=>deTerceiro(l) && !devSet.has(l.id) && l.data<=fimM) : [];
   const contas=contasE().filter(c=>c.ativo && c.tipo!=='cartao');
-  return {L,Ltodos,sum,doMes,rec,desp,pend,venc,contas};
+  return {L,Ltodos,sum,doMes,rec,desp,pend,pendTodos,venc,contas,fimM,aDevolver};
 }
 WIDGETS.fin = {
-  saldo:{t:'Saldo em contas',tam:'kpi',f:()=>{ const {contas}=finBase(); const s=contas.reduce((a,c)=>a+saldoConta(c),0); const {pend,sum}=finBase(); const proj=s+sum(pend.filter(l=>l.tipo==='receita'))-sum(pend.filter(l=>l.tipo==='despesa'&&byId(S.contas,l.conta_id)?.tipo!=='cartao')); return kpiHtml('Saldo em contas',brl(s),'após receber e pagar o pendente: '+brl(proj),s<0?'neg':''); }},
+  saldo:{t:'Saldo em contas',tam:'kpi',f:()=>{ const {contas}=finBase(); const s=contas.reduce((a,c)=>a+saldoConta(c),0); const {pend,sum,aDevolver,fimM}=finBase(); const proj=s+sum(pend.filter(l=>l.tipo==='receita'))+sum(aDevolver)-sum(pend.filter(l=>l.tipo==='despesa'&&byId(S.contas,l.conta_id)?.tipo!=='cartao')); return kpiHtml('Saldo em contas',brl(s),'após receber e pagar o pendente até '+fdata(fimM).slice(0,5)+': '+brl(proj),s<0?'neg':''); }},
   rec_mes:{t:'Receitas do mês',tam:'kpi',f:()=>{ const {rec,sum}=finBase(); return kpiHtml('Receitas do mês',brl(sum(rec)),brl(sum(rec.filter(l=>l.pago)))+' recebido'); }, ir:()=>{ relLimpar('lanc'); LF.tipo='receita'; S.view='lancamentos'; render(); }},
   desp_mes:{t:'Despesas do mês',tam:'kpi',f:()=>{ const {desp,sum}=finBase(); return kpiHtml('Despesas do mês',brl(sum(desp)),brl(sum(desp.filter(l=>l.pago)))+' pago'); }, ir:()=>{ relLimpar('lanc'); LF.tipo='despesa'; S.view='lancamentos'; render(); }},
   // resultado do mês: o que de fato entrou menos o que saiu; o previsto (incluindo o que ainda vai entrar/sair) fica embaixo
   res_mes:{t:'Resultado do mês',tam:'kpi',f:()=>{ const {L,rec,desp,sum}=finBase(); const noMes=l=>l.pago && ym(l.data_pagamento||l.data)===S.mes;
     const real=sum(L.filter(l=>l.tipo==='receita'&&noMes(l)))-sum(L.filter(l=>l.tipo==='despesa'&&noMes(l))), prev=sum(rec)-sum(desp);
     return kpiHtml('Resultado do mês',brl(real),'realizado · previsto '+brl(prev),real<0?'neg':'pos'); }},
-  a_receber:{t:'Total a receber',tam:'kpi',f:()=>{ const {pend,sum}=finBase(); return kpiHtml('Total a receber',brl(sum(pend.filter(l=>l.tipo==='receita')))); }, ir:()=>{ relLimpar('pend'); PDF.tipo='receita'; S.view='pendentes'; render(); }},
-  a_pagar:{t:'Total a pagar',tam:'kpi',f:()=>{ const {pend,sum}=finBase(); return kpiHtml('Total a pagar',brl(sum(pend.filter(l=>l.tipo==='despesa')))); }, ir:()=>{ relLimpar('pend'); PDF.tipo='despesa'; S.view='pendentes'; render(); }},
+  a_receber:{t:'Total a receber',tam:'kpi',f:()=>{ const {pend,sum,aDevolver,fimM}=finBase(); const r=sum(pend.filter(l=>l.tipo==='receita')), d=sum(aDevolver);
+    return kpiHtml('Total a receber',brl(r+d),'vence até '+fdata(fimM).slice(0,5)+', com atrasados'+(d>0.004?' · '+brl(d)+' de outras pessoas':'')); }, ir:()=>{ relLimpar('pend'); pendAteMes(); PDF.tipo='receita'; S.view='pendentes'; render(); }},
+  a_pagar:{t:'Total a pagar',tam:'kpi',f:()=>{ const {pend,sum,fimM}=finBase(); return kpiHtml('Total a pagar',brl(sum(pend.filter(l=>l.tipo==='despesa'))),'vence até '+fdata(fimM).slice(0,5)+', com atrasados'); }, ir:()=>{ relLimpar('pend'); pendAteMes(); PDF.tipo='despesa'; S.view='pendentes'; render(); }},
   vencidos:{t:'Vencidos',tam:'kpi',f:()=>{ const {venc,sum}=finBase(); return kpiHtml('Vencidos',venc.length,brl(sum(venc)),venc.length?'neg':''); }, ir:()=>{ relLimpar('pend'); PDF.sit='vencido'; S.view='pendentes'; render(); }},
   graf_fluxo:{t:'Gráfico: receitas e despesas, 12 meses',tam:'card',f:()=>`<h3>Receitas e despesas, últimos 12 meses</h3><div class="chart-box"><canvas></canvas></div>`, depois:(c,el)=>{
     const {L,sum}=finBase(); const meses=[]; for(let i=11;i>=0;i--) meses.push(ym(addMeses(S.mes+'-01',-i)));
@@ -105,7 +117,7 @@ WIDGETS.fin = {
       {label:'Despesas',data:meses.map(m=>sum(L.filter(l=>l.tipo==='despesa'&&ym(l.data)===m))),backgroundColor:CORES[1],borderRadius:4,borderSkipped:'bottom',maxBarThickness:16}]},options:optsBar()})); }},
   graf_cat:{t:'Gráfico: despesas do mês por categoria',tam:'card',f:()=>`<h3>Despesas do mês por categoria</h3><div class="chart-box"><canvas></canvas></div>`, depois:(c,el)=>graficoCat(el,'despesa')},
   graf_cat_rec:{t:'Gráfico: receitas do mês por categoria',tam:'card',f:()=>`<h3>Receitas do mês por categoria</h3><div class="chart-box"><canvas></canvas></div>`, depois:(c,el)=>graficoCat(el,'receita')},
-  prox_venc:{t:'Lista: próximos vencimentos',tam:'card',f:()=>{ const {pend}=finBase(); const prox=pend.filter(l=>(l.vencimento||l.data)>=hoje()).sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data)).slice(0,8); return `<h3>Próximos vencimentos</h3>${prox.length?prox.map(itemPend).join(''):'<div class="empty">Nada pendente.</div>'}`; }},
+  prox_venc:{t:'Lista: próximos vencimentos',tam:'card',f:()=>{ const {pendTodos}=finBase(); const prox=pendTodos.filter(l=>(l.vencimento||l.data)>=hoje()).sort((a,b)=>(a.vencimento||a.data).localeCompare(b.vencimento||b.data)).slice(0,8); return `<h3>Próximos vencimentos</h3>${prox.length?prox.map(itemPend).join(''):'<div class="empty">Nada pendente.</div>'}`; }},
   lista_venc:{t:'Lista: vencidos',tam:'card',f:()=>{ const {venc}=finBase(); return `<h3 class="${venc.length?'neg':''}">Vencidos</h3>${venc.slice(0,10).map(itemPend).join('')||'<div class="empty">Nada vencido.</div>'}`; }},
   saldos:{t:'Lista: saldos por conta',tam:'card',f:()=>{ const cs=contasE().filter(c=>c.ativo&&c.tipo!=='cartao'); const tot=cs.reduce((a,c)=>a+saldoConta(c),0);
     return `<h3>Saldos por conta</h3>${cs.map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)} <span class="muted">· ${tipoContaNome(c.tipo)}</span></span><b class="${saldoConta(c)<0?'neg':''}">${brl(saldoConta(c))}</b></div>`).join('') || '<div class="empty">Cadastre suas contas em "Contas e categorias".</div>'}
@@ -115,10 +127,10 @@ WIDGETS.fin = {
       const mA=mesFatura(c,hoje()), mF=ym(addMeses(mA+'-01',-1)), fechada=vencFatura(c,mF)>=hoje()?tot(mF):0;
       const info=(fechada?`fechada ${brl(fechada)} vence ${fdata(vencFatura(c,mF)).slice(0,5)} · `:'')+`atual ${brl(tot(mA))} vence ${fdata(vencFatura(c,mA)).slice(0,5)}`;
       return `<div class="list-item" style="display:block"><div class="row"><span class="grow"><b>${esc(c.nome)}</b><br><span class="muted" style="font-size:12px">fatura ${info}</span></span><span>${linhaCartao(c)}</span></div>${L?`<div style="height:6px;background:#e6e8ec;border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${pct>85?'#c62828':'var(--accent)'};border-radius:4px"></div></div><div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(L)}</div>`:''}</div>`; }).join('')||'<div class="empty">Nenhum cartão cadastrado.</div>'}`; }, ir:()=>{ S.view='cartoes'; render(); }},
-  terceiros:{t:'Lista: despesas de outras pessoas',tam:'card',ok:()=>S.escopo==='pessoal',f:()=>{ const por={};
-    lancE().filter(l=>deTerceiro(l)).forEach(l=>{ const k=l.terceiro.trim(), p=por[k]||(por[k]={mes:0,aberto:0}); if(ym(l.data)===S.mes) p.mes+=Number(l.valor); if(!l.pago) p.aberto+=Number(l.valor); });
-    const ps=Object.entries(por).filter(([,v])=>v.mes||v.aberto).sort((a,b)=>b[1].mes-a[1].mes);
-    return `<h3>Despesas de outras pessoas</h3>${ps.map(([n,v])=>`<div class="list-item"><span class="grow">👤 ${esc(n)}${v.aberto?`<br><span class="muted" style="font-size:12px">em aberto ${brl(v.aberto)}</span>`:''}</span><b>${brl(v.mes)}</b></div>`).join('')||'<div class="empty">Nenhuma neste mês.</div>'}`; }},
+  terceiros:{t:'Lista: despesas de outras pessoas',tam:'card',ok:()=>S.escopo==='pessoal',f:()=>{ const por={}, devSet=new Set(S.lanc.filter(x=>x.devolucao_de).map(x=>x.devolucao_de));
+    lancE().filter(l=>deTerceiro(l)).forEach(l=>{ const k=l.terceiro.trim(), p=por[k]||(por[k]={mes:0,deve:0}); if(ym(l.data)===S.mes) p.mes+=Number(l.valor); if(!devSet.has(l.id) && l.data<=hoje()) p.deve+=Number(l.valor); });
+    const ps=Object.entries(por).filter(([,v])=>v.mes||v.deve).sort((a,b)=>b[1].deve-a[1].deve||b[1].mes-a[1].mes);
+    return `<h3>Despesas de outras pessoas</h3>${ps.map(([n,v])=>`<div class="list-item"><span class="grow">👤 ${esc(n)}<br><span class="muted" style="font-size:12px">neste mês ${brl(v.mes)}</span></span>${v.deve?`<span style="text-align:right"><b class="neg">${brl(v.deve)}</b><br><span class="muted" style="font-size:12px">a devolver</span></span>`:'<span class="pill ok">em dia</span>'}</div>`).join('')||'<div class="empty">Nenhuma neste mês.</div>'}`; }},
   atraso_cli:{t:'Lista: clientes em atraso',tam:'card',ok:()=>S.escopo==='escritorio',f:()=>{ const {venc}=finBase(); const por={}; venc.filter(l=>l.tipo==='receita' && l.natureza_honorario!=='sucumbencia').forEach(l=>{ const k=l.cliente_id||'—'; por[k]=(por[k]||0)+Number(l.valor); });
     return `<h3>Clientes em atraso</h3>${Object.entries(por).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([id,v])=>`<div class="list-item"><span class="grow">${esc(id==='—'?'Sem cliente':nomeCli(id))}</span><b class="neg">${brl(v)}</b></div>`).join('')||'<div class="empty">Ninguém em atraso.</div>'}`; }},
 };
