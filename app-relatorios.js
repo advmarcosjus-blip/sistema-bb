@@ -404,13 +404,37 @@ window.formCliente = id => {
 };
 
 /* ---------- FAVORECIDOS ---------- */
+// favorecidos: etiquetas automáticas (pelos lançamentos) e, no Pessoal, a situação de quem é "outra pessoa" (deve / crédito)
+let FAVF = 'todos';
+window.cadastrarFavNome = async nome => { const d=await q(sb.from('favorecidos').insert({escopo:S.escopo,nome}).select()); S.favorecidos.push(...d); toast('Cadastrado.'); render(); };
 VIEWS.favorecidos = () => {
-  const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
-  $('#view').innerHTML = `<div class="filters"><input id="fvBusca" placeholder="Buscar..." style="min-width:240px"><span class="grow"></span><button class="btn pri" onclick="formFav()">+ Novo favorecido</button></div>
-  <div class="card" style="padding:0"><div class="tbl-wrap"><table><thead><tr><th>Nome</th><th>Contato</th><th>Chave Pix</th><th class="num">Pago a ele</th><th class="num">Recebido dele</th><th class="num">Em aberto</th><th></th></tr></thead><tbody id="fvBody"></tbody></table></div></div>`;
-  const pintar=()=>{ const b=($('#fvBusca').value||'').toLowerCase();
-    $('#fvBody').innerHTML = favsE().filter(f=>f.nome.toLowerCase().includes(b)).map(f=>{ const L=S.lanc.filter(l=>l.favorecido_id===f.id);
-      return `<tr><td><b>${esc(f.nome)}</b>${f.documento?`<br><span class="muted">${esc(f.documento)}</span>`:''}</td><td>${esc(f.telefone||'')}</td><td>${esc(f.chave_pix||'')}</td><td class="num">${brl(sum(L.filter(l=>l.tipo==='despesa'&&l.pago)))}</td><td class="num">${brl(sum(L.filter(l=>l.tipo==='receita'&&l.pago)))}</td><td class="num">${brl(sum(L.filter(l=>!l.pago&&l.tipo!=='transferencia')))}</td><td class="num"><button class="btn sm" onclick="relLimpar('lanc');LF.favs=['${f.id}'];LF.preset='tudo';S.view='lancamentos';render()">Lançamentos</button> <button class="btn sm" onclick="formFav('${f.id}')">Editar</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="empty">Nenhum favorecido. Eles também são cadastrados automaticamente ao digitar um nome novo no lançamento.</td></tr>'; };
+  const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0), pes=S.escopo==='pessoal';
+  // outras pessoas (só no Pessoal): agrupa pelo nome sem acento/maiúscula
+  const OP={};
+  if(pes){ const dv=idsDevolvidos();
+    S.lanc.filter(l=>deTerceiro(l)||ehAdiant(l)).forEach(l=>{ const k=normNome(l.terceiro), o=OP[k]||(OP[k]={nomes:{},deve:0,cred:0}); o.nomes[l.terceiro.trim()]=(o.nomes[l.terceiro.trim()]||0)+1;
+      if(deTerceiro(l) && !dv.has(l.id) && l.data<=hoje()) o.deve+=Number(l.valor); });
+    Object.values(OP).forEach(o=>{ o.cred=Math.max(0,creditoDe(Object.keys(o.nomes)[0])); o.nome=Object.entries(o.nomes).sort((a,b)=>b[1]-a[1])[0][0]; }); }
+  const etq = {pago:'<span class="pill neu" style="font-size:11px;padding:1px 7px">Pago a</span>', recebo:'<span class="pill ok" style="font-size:11px;padding:1px 7px">Recebo de</span>', ambos:'<span class="pill neu" style="font-size:11px;padding:1px 7px">Pago e recebo</span>', outra:'<span class="pill" style="font-size:11px;padding:1px 7px;background:#efe7ff;color:#5b3cc4">👤 Outra pessoa</span>'};
+  const situacaoOP = o => !o ? '' : `${o.deve>0.004?`<b class="neg">deve ${brl(o.deve)}</b>`:''}${o.deve>0.004&&o.cred>0.004?'<br>':''}${o.cred>0.004?`<b style="color:#1a7f37">crédito ${brl(o.cred)}</b>`:''}${o.deve<=0.004&&o.cred<=0.004?'<span class="pill ok">em dia</span>':''}${o.deve>0.004?`<br><button class="btn sm" style="margin-top:4px" onclick="registrarDevolucao(null,${jsArg(o.nome)})">↩ Devolveu</button>`:''}`;
+  const linhas = () => {
+    const usados=new Set();
+    const rows = favsE().map(f=>{ const L=S.lanc.filter(l=>l.favorecido_id===f.id), d=L.some(l=>l.tipo==='despesa'), r=L.some(l=>l.tipo==='receita'), o=pes?OP[normNome(f.nome)]:null; if(o) usados.add(normNome(f.nome));
+      return {f, L, tags:[d&&r?'ambos':d?'pago':r?'recebo':null, o?'outra':null].filter(Boolean), o}; });
+    if(pes) Object.entries(OP).filter(([k])=>!usados.has(k)).forEach(([k,o])=>rows.push({f:null, nome:o.nome, L:[], tags:['outra'], o}));
+    return rows;
+  };
+  const seg = (v,t) => `<button class="${FAVF===v?'on':''}" onclick="FAVF='${v}';VIEWS.favorecidos()">${t}</button>`;
+  $('#view').innerHTML = `<div class="filters"><div class="seg">${seg('todos','Todos')}${seg('pago','Pago a')}${seg('recebo','Recebo de')}${pes?seg('outra','Outras pessoas'):''}</div><input id="fvBusca" placeholder="Buscar..." style="min-width:240px"><span class="grow"></span><button class="btn pri" onclick="formFav()">+ Novo favorecido</button></div>
+  <div class="card" style="padding:0"><div class="tbl-wrap"><table><thead><tr><th>Nome</th><th>Contato</th><th>Chave Pix</th><th class="num">Pago a ele</th><th class="num">Recebido dele</th><th class="num">Em aberto</th>${pes?'<th class="num">Outras pessoas</th>':''}<th></th></tr></thead><tbody id="fvBody"></tbody></table></div></div>
+  ${pes?'<p class="muted" style="font-size:12px;margin-top:8px">"Outras pessoas": quem é responsável por despesas que não são suas ou te passou dinheiro para pagar contas dele. A ligação com o cadastro é pelo nome.</p>':''}`;
+  const pintar=()=>{ const b=normNome($('#fvBusca').value);
+    const R=linhas().filter(x=>normNome(x.f?x.f.nome:x.nome).includes(b)).filter(x=>FAVF==='todos' || (FAVF==='outra'?x.tags.includes('outra'):x.tags.includes(FAVF)||x.tags.includes('ambos')))
+      .sort((a,c)=>FAVF==='outra'?((c.o?.deve||0)-(a.o?.deve||0)):normNome(a.f?a.f.nome:a.nome).localeCompare(normNome(c.f?c.f.nome:c.nome)));
+    $('#fvBody').innerHTML = R.map(({f,L,tags,o,nome})=>{ const et=tags.map(t=>etq[t]).join(' ');
+      if(!f) return `<tr><td><b>${esc(nome)}</b> ${et}<br><span class="muted">não cadastrado</span></td><td></td><td></td><td></td><td></td><td></td><td class="num">${situacaoOP(o)}</td><td class="num"><button class="btn sm" onclick="relLimpar('rel');FILTROS.rel.terc=[${jsArg(nome)}];FILTROS.rel.preset='tudo';S.view='relatorios';render()">Extrato</button> <button class="btn sm" onclick="cadastrarFavNome(${jsArg(nome)})">Cadastrar</button></td></tr>`;
+      return `<tr><td><b>${esc(f.nome)}</b> ${et}${f.documento?`<br><span class="muted">${esc(f.documento)}</span>`:''}</td><td>${esc(f.telefone||'')}</td><td>${esc(f.chave_pix||'')}</td><td class="num">${brl(sum(L.filter(l=>l.tipo==='despesa'&&l.pago)))}</td><td class="num">${brl(sum(L.filter(l=>l.tipo==='receita'&&l.pago)))}</td><td class="num">${brl(sum(L.filter(l=>!l.pago&&l.tipo!=='transferencia')))}</td>${pes?`<td class="num">${situacaoOP(o)}</td>`:''}<td class="num">${o?`<button class="btn sm" onclick="relLimpar('rel');FILTROS.rel.terc=Object.keys(${esc(JSON.stringify(o.nomes))});FILTROS.rel.preset='tudo';S.view='relatorios';render()" title="Despesas, devoluções e créditos desta pessoa">Extrato</button> `:''}<button class="btn sm" onclick="relLimpar('lanc');LF.favs=['${f.id}'];LF.preset='tudo';S.view='lancamentos';render()">Lançamentos</button> <button class="btn sm" onclick="formFav('${f.id}')">Editar</button></td></tr>`; }).join('')
+      || `<tr><td colspan="${pes?8:7}" class="empty">${FAVF==='todos'?'Nenhum favorecido. Eles também são cadastrados automaticamente ao digitar um nome novo no lançamento.':'Ninguém nesta etiqueta.'}</td></tr>`; };
   $('#fvBusca').oninput=pintar; pintar();
 };
 window.formFav = id => {

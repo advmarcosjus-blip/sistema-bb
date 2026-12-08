@@ -78,8 +78,10 @@ const ehAdiant = l => l.escopo==='pessoal' && l.tipo==='receita' && !!l.terceiro
 const foiDevolvida = l => !!l.devolvido_credito || !!devolucaoDe(l.id);
 const idsDevolvidos = () => new Set(S.lanc.filter(x=>x.devolucao_de).map(x=>x.devolucao_de).concat(S.lanc.filter(x=>x.devolvido_credito).map(x=>x.id)));
 // crédito disponível = adiantamentos recebidos − despesas dela já quitadas com crédito (exceto: a despesa em edição)
-const creditoDe = (nome, exceto) => { const n=String(nome||'').trim(); if(!n) return 0;
-  return S.lanc.filter(l=>ehAdiant(l) && l.pago && l.terceiro.trim()===n).reduce((a,l)=>a+Number(l.valor),0) - S.lanc.filter(l=>l.devolvido_credito && l.id!==exceto && deTerceiro(l) && l.terceiro.trim()===n).reduce((a,l)=>a+Number(l.valor),0); };
+// nomes de pessoas comparados sem acento, maiúscula ou espaço sobrando ("Dálila " = "dalila")
+const normNome = v => String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+const creditoDe = (nome, exceto) => { const n=normNome(nome); if(!n) return 0;
+  return S.lanc.filter(l=>ehAdiant(l) && l.pago && normNome(l.terceiro)===n).reduce((a,l)=>a+Number(l.valor),0) - S.lanc.filter(l=>l.devolvido_credito && l.id!==exceto && deTerceiro(l) && normNome(l.terceiro)===n).reduce((a,l)=>a+Number(l.valor),0); };
 const pillTerc = l => { if(!l.terceiro || l.escopo!=='pessoal') return '';
   const st = l.tipo==='despesa' ? (l.devolvido_credito?' · ✓ pago com crédito':devolucaoDe(l.id)?' · ✓ devolvido':' · a devolver') : l.devolucao_de ? ' · devolução' : ' · crédito';
   return ` <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa de outra pessoa: não entra nas suas despesas">👤 ${esc(l.terceiro)}${st}</span>`; };
@@ -93,7 +95,7 @@ const rotuloTerc = escs => escs.includes('pessoal')&&escs.includes('escritorio')
 // registrar devolução sem abrir a despesa: por lançamento (ids) ou por pessoa (todas as que ela ainda deve)
 window.registrarDevolucao = (ids, pessoa) => {
   const dv=idsDevolvidos();
-  const L = (ids ? ids.map(id=>byId(S.lanc,id)) : S.lanc.filter(l=>deTerceiro(l) && l.terceiro.trim()===pessoa && l.data<=hoje())).filter(l=>l && deTerceiro(l) && !dv.has(l.id)).sort((a,b)=>a.data.localeCompare(b.data));
+  const L = (ids ? ids.map(id=>byId(S.lanc,id)) : S.lanc.filter(l=>deTerceiro(l) && normNome(l.terceiro)===normNome(pessoa) && l.data<=hoje())).filter(l=>l && deTerceiro(l) && !dv.has(l.id)).sort((a,b)=>a.data.localeCompare(b.data));
   if(!L.length){ toast('Nada a devolver.'); return; }
   const nome=L[0].terceiro.trim(), cred=Math.max(0,creditoDe(nome)), cs=S.contas.filter(c=>c.escopo==='pessoal'&&c.tipo!=='cartao'&&c.ativo), cSug=cs.find(c=>L.some(l=>l.conta_id===c.id))?.id||'';
   abrirModal(`<h3>Devolução · 👤 ${esc(nome)}</h3>
@@ -132,7 +134,7 @@ function finBase(){
   const pendTodos=Ltodos.filter(l=>!l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), pend=pendTodos.filter(l=>(l.vencimento||l.data)<=fimM), venc=pendTodos.filter(l=>(l.vencimento||l.data)<hoje());
   // com a caixinha marcada, o que outras pessoas ainda te devem entra no "a receber"
   // por pessoa: o que ela deve menos o crédito que já te passou
-  let aDevolver=0; if(inclTerc()){ const dv=idsDevolvidos(), por={}; lancE().filter(l=>deTerceiro(l) && !dv.has(l.id) && l.data<=fimM).forEach(l=>{ const k=l.terceiro.trim(); por[k]=(por[k]||0)+Number(l.valor); });
+  let aDevolver=0; if(inclTerc()){ const dv=idsDevolvidos(), por={}; lancE().filter(l=>deTerceiro(l) && !dv.has(l.id) && l.data<=fimM).forEach(l=>{ const k=normNome(l.terceiro); por[k]=(por[k]||0)+Number(l.valor); });
     aDevolver=Object.entries(por).reduce((a,[n,v])=>a+Math.max(0,v-Math.max(0,creditoDe(n))),0); }
   const contas=contasE().filter(c=>c.ativo && c.tipo!=='cartao');
   return {L,Ltodos,sum,doMes,rec,desp,pend,pendTodos,venc,contas,fimM,aDevolver};
@@ -168,10 +170,10 @@ WIDGETS.fin = {
       const mA=mesFatura(c,hoje()), mF=ym(addMeses(mA+'-01',-1)), fechada=vencFatura(c,mF)>=hoje()?tot(mF):0;
       const info=(fechada?`fechada ${brl(fechada)} vence ${fdata(vencFatura(c,mF)).slice(0,5)} · `:'')+`atual ${brl(tot(mA))} vence ${fdata(vencFatura(c,mA)).slice(0,5)}`;
       return `<div class="list-item" style="display:block"><div class="row"><span class="grow"><b>${esc(c.nome)}</b><br><span class="muted" style="font-size:12px">fatura ${info}</span></span><span>${linhaCartao(c)}</span></div>${L?`<div style="height:6px;background:#e6e8ec;border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${pct>85?'#c62828':'var(--accent)'};border-radius:4px"></div></div><div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(L)}</div>`:''}</div>`; }).join('')||'<div class="empty">Nenhum cartão cadastrado.</div>'}`; }, ir:()=>{ S.view='cartoes'; render(); }},
-  terceiros:{t:'Lista: despesas de outras pessoas',tam:'card',ok:()=>S.escopo==='pessoal',f:()=>{ const por={}, dv=idsDevolvidos(), P=k=>por[k]||(por[k]={mes:0,deve:0});
-    lancE().filter(l=>deTerceiro(l)).forEach(l=>{ const p=P(l.terceiro.trim()); if(ym(l.data)===S.mes) p.mes+=Number(l.valor); if(!dv.has(l.id) && l.data<=hoje()) p.deve+=Number(l.valor); });
-    lancE().filter(ehAdiant).forEach(l=>P(l.terceiro.trim()));
-    const ps=Object.entries(por).map(([n,v])=>[n,{...v,cred:Math.max(0,creditoDe(n))}]).filter(([,v])=>v.mes||v.deve||v.cred>0.004).sort((a,b)=>b[1].deve-a[1].deve||b[1].mes-a[1].mes);
+  terceiros:{t:'Lista: despesas de outras pessoas',tam:'card',ok:()=>S.escopo==='pessoal',f:()=>{ const por={}, dv=idsDevolvidos(), P=nm=>{ const k=normNome(nm); return por[k]||(por[k]={nome:nm.trim(),mes:0,deve:0}); };
+    lancE().filter(l=>deTerceiro(l)).forEach(l=>{ const p=P(l.terceiro); if(ym(l.data)===S.mes) p.mes+=Number(l.valor); if(!dv.has(l.id) && l.data<=hoje()) p.deve+=Number(l.valor); });
+    lancE().filter(ehAdiant).forEach(l=>P(l.terceiro));
+    const ps=Object.values(por).map(v=>[v.nome,{...v,cred:Math.max(0,creditoDe(v.nome))}]).filter(([,v])=>v.mes||v.deve||v.cred>0.004).sort((a,b)=>b[1].deve-a[1].deve||b[1].mes-a[1].mes);
     return `<h3>Despesas de outras pessoas</h3>${ps.map(([n,v])=>`<div class="list-item"><span class="grow">👤 ${esc(n)}<br><span class="muted" style="font-size:12px">neste mês ${brl(v.mes)}${v.cred>0.004?` · <span style="color:#1a7f37">crédito ${brl(v.cred)}</span>`:''}</span></span>${v.deve?`<span style="text-align:right"><b class="neg">${brl(v.deve)}</b><br><span class="muted" style="font-size:12px">a devolver</span></span><button class="btn sm" style="margin-left:8px" onclick="registrarDevolucao(null,${jsArg(n)})">↩ Devolveu</button>`:'<span class="pill ok">em dia</span>'}</div>`).join('')||'<div class="empty">Nenhuma neste mês.</div>'}`; }},
   atraso_cli:{t:'Lista: clientes em atraso',tam:'card',ok:()=>S.escopo==='escritorio',f:()=>{ const {venc}=finBase(); const por={}; venc.filter(l=>l.tipo==='receita' && l.natureza_honorario!=='sucumbencia').forEach(l=>{ const k=l.cliente_id||'—'; por[k]=(por[k]||0)+Number(l.valor); });
     return `<h3>Clientes em atraso</h3>${Object.entries(por).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([id,v])=>`<div class="list-item"><span class="grow">${esc(id==='—'?'Sem cliente':nomeCli(id))}</span><b class="neg">${brl(v)}</b></div>`).join('')||'<div class="empty">Ninguém em atraso.</div>'}`; }},
