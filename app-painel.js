@@ -72,8 +72,11 @@ const soPassagem = l => S.escopo==='pessoal' && l.tipo==='receita' && l.categori
 // despesa de outra pessoa paga na minha conta/cartão: sai do dinheiro, mas não é gasto meu
 const deTerceiro = l => S.escopo==='pessoal' && l.tipo==='despesa' && !!l.terceiro;
 const pillTerc = l => l.terceiro && l.escopo==='pessoal' ? ` <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa de outra pessoa: não entra nas suas despesas">👤 ${esc(l.terceiro)}</span>` : '';
+// custa reembolsável e o reembolso dela: o escritório só adianta e recebe de volta; não é gasto nem ganho
+const reembPassagem = l => l.escopo==='escritorio' && ((l.tipo==='despesa' && l.reembolsavel) || (l.tipo==='receita' && !!l.reembolso_de));
 function finBase(){
-  const Ltodos = lancE().filter(l=>l.tipo!=='transferencia' && !soPassagem(l)), L = Ltodos.filter(l=>!deTerceiro(l)); const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
+  // Ltodos: o que ainda vai entrar/sair (a receber, a pagar, vencidos); L: só o que é receita/despesa de verdade
+  const Ltodos = lancE().filter(l=>l.tipo!=='transferencia' && !soPassagem(l)), L = Ltodos.filter(l=>!deTerceiro(l) && !reembPassagem(l)); const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
   const doMes=L.filter(l=>ym(l.data)===S.mes), rec=doMes.filter(l=>l.tipo==='receita'), desp=doMes.filter(l=>l.tipo==='despesa');
   const pend=Ltodos.filter(l=>!l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), venc=pend.filter(l=>(l.vencimento||l.data)<hoje());
   const contas=contasE().filter(c=>c.ativo && c.tipo!=='cartao');
