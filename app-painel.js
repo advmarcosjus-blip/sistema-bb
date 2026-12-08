@@ -17,7 +17,7 @@ function painelRender(nome){
   if(nome==='pessoal' && !cfg.some(c=>c.id==='terceiros') && S.lanc.some(l=>l.terceiro)){ cfg=cfg.slice(); const i=cfg.findIndex(c=>c.id==='cartoes_lim'); cfg.splice(i<0?cfg.length:i+1,0,{id:'terceiros'}); }
   const itens = cfg.filter(c=>c.on!==false).map(c=>({c, w: c.custom ? CUSTOM[g].widget(c) : W[c.id]})).filter(x=>x.w && (!x.w.ok || x.w.ok()));
   const span = t => t==='card' ? 'grid-column:span 2' : t==='full' ? 'grid-column:1/-1' : '';
-  $('#view').innerHTML = `${S.area==='fin'?avisoPrevistos():''}<div class="row no-print" style="margin-bottom:10px"><span class="grow"></span><button class="btn sm" onclick="personalizarPainel('${nome}')">⚙ Personalizar painel</button></div>
+  $('#view').innerHTML = `${S.area==='fin'?avisoPrevistos():''}<div class="row no-print" style="margin-bottom:10px">${g==='fin'?`<label class="chk" style="margin:0"><input type="checkbox" ${inclTerc()?'checked':''} onchange="setInclTerc(this.checked)"> ${rotuloTerc([S.escopo])}</label>`:''}<span class="grow"></span><button class="btn sm" onclick="personalizarPainel('${nome}')">⚙ Personalizar painel</button></div>
   <div class="grid g4" id="painelGrid">${itens.map((x,i)=>{ const tam=x.c.tam||x.w.tam, clic=x.w.ir&&tam==='kpi'; return `<div class="card ${tam==='kpi'?'kpi':''}" id="pw${i}" style="${span(tam)};${clic?'cursor:pointer':''}" ${clic?`onclick="if(!event.target.closest('button,a,input'))painelIr('${nome}',${i})"`:''}>${x.w.f(x.c)}</div>`; }).join('') || '<div class="card empty" style="grid-column:1/-1">Painel vazio. Clique em "Personalizar painel" para escolher o que aparece.</div>'}</div>`;
   window._painelItens = itens;
   itens.forEach((x,i)=>{ if(x.w.depois) x.w.depois(x.c, $('#pw'+i)); });
@@ -70,13 +70,18 @@ const PER_IND = {mes:'Mês selecionado', mesant:'Mês anterior', tri:'Trimestre'
 // no Pessoal, receita na categoria "P/ pagar contas" é só dinheiro de passagem: não entra nos números do painel
 const soPassagem = l => S.escopo==='pessoal' && l.tipo==='receita' && l.categoria_id && (byId(S.categorias,l.categoria_id)?.nome||'').normalize('NFD').replace(/[^a-z]/gi,'').toLowerCase().includes('pagarcontas');
 // despesa de outra pessoa paga na minha conta/cartão: sai do dinheiro, mas não é gasto meu
-const deTerceiro = l => S.escopo==='pessoal' && l.tipo==='despesa' && !!l.terceiro;
+const deTerceiro = l => l.escopo==='pessoal' && l.tipo==='despesa' && !!l.terceiro;
 const pillTerc = l => l.terceiro && l.escopo==='pessoal' ? ` <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa de outra pessoa: não entra nas suas despesas">👤 ${esc(l.terceiro)}</span>` : '';
 // custa reembolsável e o reembolso dela: o escritório só adianta e recebe de volta; não é gasto nem ganho
 const reembPassagem = l => l.escopo==='escritorio' && ((l.tipo==='despesa' && l.reembolsavel) || (l.tipo==='receita' && !!l.reembolso_de));
+// caixinha "Incluir despesas de outras pessoas / custas reembolsáveis" (painel e relatórios; padrão: desmarcada, lembrada no aparelho)
+const ehDeTerc = l => deTerceiro(l) || reembPassagem(l);
+const inclTerc = () => lsGet('fbb_incl_terc','0')==='1';
+window.setInclTerc = v => { lsSet('fbb_incl_terc', v?'1':'0'); render(); };
+const rotuloTerc = escs => escs.includes('pessoal')&&escs.includes('escritorio') ? 'Incluir despesas de outras pessoas e custas reembolsáveis' : escs.includes('escritorio') ? 'Incluir custas reembolsáveis' : 'Incluir despesas de outras pessoas';
 function finBase(){
-  // Ltodos: o que ainda vai entrar/sair (a receber, a pagar, vencidos); L: só o que é receita/despesa de verdade
-  const Ltodos = lancE().filter(l=>l.tipo!=='transferencia' && !soPassagem(l)), L = Ltodos.filter(l=>!deTerceiro(l) && !reembPassagem(l)); const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
+  // desmarcada: o que é de outra pessoa (ou custa reembolsável) sai de tudo; marcada: entra em tudo
+  const L = lancE().filter(l=>l.tipo!=='transferencia' && !soPassagem(l) && (inclTerc() || !ehDeTerc(l))), Ltodos = L; const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
   const doMes=L.filter(l=>ym(l.data)===S.mes), rec=doMes.filter(l=>l.tipo==='receita'), desp=doMes.filter(l=>l.tipo==='despesa');
   const pend=Ltodos.filter(l=>!l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), venc=pend.filter(l=>(l.vencimento||l.data)<hoje());
   const contas=contasE().filter(c=>c.ativo && c.tipo!=='cartao');
@@ -110,8 +115,8 @@ WIDGETS.fin = {
       const mA=mesFatura(c,hoje()), mF=ym(addMeses(mA+'-01',-1)), fechada=vencFatura(c,mF)>=hoje()?tot(mF):0;
       const info=(fechada?`fechada ${brl(fechada)} vence ${fdata(vencFatura(c,mF)).slice(0,5)} · `:'')+`atual ${brl(tot(mA))} vence ${fdata(vencFatura(c,mA)).slice(0,5)}`;
       return `<div class="list-item" style="display:block"><div class="row"><span class="grow"><b>${esc(c.nome)}</b><br><span class="muted" style="font-size:12px">fatura ${info}</span></span><span>${linhaCartao(c)}</span></div>${L?`<div style="height:6px;background:#e6e8ec;border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${pct>85?'#c62828':'var(--accent)'};border-radius:4px"></div></div><div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(L)}</div>`:''}</div>`; }).join('')||'<div class="empty">Nenhum cartão cadastrado.</div>'}`; }, ir:()=>{ S.view='cartoes'; render(); }},
-  terceiros:{t:'Lista: despesas de outras pessoas',tam:'card',ok:()=>S.escopo==='pessoal',f:()=>{ const {Ltodos}=finBase(); const por={};
-    Ltodos.filter(l=>deTerceiro(l)).forEach(l=>{ const k=l.terceiro.trim(), p=por[k]||(por[k]={mes:0,aberto:0}); if(ym(l.data)===S.mes) p.mes+=Number(l.valor); if(!l.pago) p.aberto+=Number(l.valor); });
+  terceiros:{t:'Lista: despesas de outras pessoas',tam:'card',ok:()=>S.escopo==='pessoal',f:()=>{ const por={};
+    lancE().filter(l=>deTerceiro(l)).forEach(l=>{ const k=l.terceiro.trim(), p=por[k]||(por[k]={mes:0,aberto:0}); if(ym(l.data)===S.mes) p.mes+=Number(l.valor); if(!l.pago) p.aberto+=Number(l.valor); });
     const ps=Object.entries(por).filter(([,v])=>v.mes||v.aberto).sort((a,b)=>b[1].mes-a[1].mes);
     return `<h3>Despesas de outras pessoas</h3>${ps.map(([n,v])=>`<div class="list-item"><span class="grow">👤 ${esc(n)}${v.aberto?`<br><span class="muted" style="font-size:12px">em aberto ${brl(v.aberto)}</span>`:''}</span><b>${brl(v.mes)}</b></div>`).join('')||'<div class="empty">Nenhuma neste mês.</div>'}`; }},
   atraso_cli:{t:'Lista: clientes em atraso',tam:'card',ok:()=>S.escopo==='escritorio',f:()=>{ const {venc}=finBase(); const por={}; venc.filter(l=>l.tipo==='receita' && l.natureza_honorario!=='sucumbencia').forEach(l=>{ const k=l.cliente_id||'—'; por[k]=(por[k]||0)+Number(l.valor); });
