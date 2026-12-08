@@ -36,11 +36,10 @@ function relCartao(cartoes){
     <div class="filters" style="margin:0">${lab('Situação e valor')}${sel('sit',[['','Fatura aberta ou paga'],['aberta','Só faturas em aberto'],['paga','Só faturas pagas'],['prev','Só previstos (não confirmados)']])}${sel('parc',[['','Parceladas e à vista'],['sim','Só parceladas'],['nao','Só à vista']])}
       <span class="muted">Valor de</span><input type="number" step="0.01" placeholder="mín." value="${CRF.vmin}" onchange="CRF.vmin=this.value;render()" style="width:110px"><span class="muted">a</span><input type="number" step="0.01" placeholder="máx." value="${CRF.vmax}" onchange="CRF.vmax=this.value;render()" style="width:110px">
       <span class="grow"></span>${ativos?`<button class="btn sm" onclick="Object.assign(CRF,CRF0(),{agr:CRF.agr});render()">Limpar filtros</button>`:''}</div></div>`;
-  return `<div class="filters no-print"><input id="crB" placeholder="Buscar descrição, estabelecimento..." value="${esc(CRF.busca)}" style="min-width:240px">
+  return `${caixaFiltros('cart', avanc, ativos, `<input id="crB" placeholder="Buscar descrição, estabelecimento..." value="${esc(CRF.busca)}" style="flex:1;min-width:220px;max-width:460px">
     <span class="muted">Agrupar por</span>${sel('agr',[['fatura','Fatura'],['categoria','Categoria'],['compra','Mês da compra'],['cartao','Cartão']])}
     <span class="muted" style="font-size:12.5px">${L.length} lançamento(s)</span>
-    <span class="grow"></span><button class="btn" onclick="exportarCartao('excel')">Exportar Excel</button><button class="btn" onclick="exportarCartao('pdf')">PDF / imprimir</button></div>
-  ${caixaFiltros('cart', avanc, ativos)}
+    <span class="grow"></span><button class="btn" onclick="exportarCartao('excel')">Exportar Excel</button><button class="btn" onclick="exportarCartao('pdf')">PDF / imprimir</button>`)}
   <div class="grid g3" style="margin-bottom:14px">
     <div class="card kpi"><div class="lbl">Total no período</div><div class="val">${brl(tot)}</div><div class="sub">${L.length} lançamento(s)</div></div>
     <div class="card kpi"><div class="lbl">Média por fatura</div><div class="val">${brl(media)}</div><div class="sub">${meses.length} fatura(s)</div></div>

@@ -384,9 +384,9 @@ function filtrosFatura(cartoes){
     <div class="filters" style="margin:0">${lab('Situação e valor')}${sel('sit',[['','Confirmados e previstos'],['conf','Só confirmados'],['prev','Só previstos'],['parc','Só parceladas'],['fixo','Só fixos mensais']])}
       <span class="muted">Valor de</span><input type="number" step="0.01" placeholder="mín." value="${FTF.vmin}" onchange="FTF.vmin=this.value;render()" style="width:110px"><span class="muted">a</span><input type="number" step="0.01" placeholder="máx." value="${FTF.vmax}" onchange="FTF.vmax=this.value;render()" style="width:110px">
       <span class="grow"></span>${ativos||FTF.busca?`<button class="btn sm" onclick="Object.assign(FTF,FTF0());render()">Limpar filtros</button>`:''}</div></div>`;
-  return `<div class="filters no-print"><input id="ftB" placeholder="Buscar descrição, estabelecimento, categoria..." value="${esc(FTF.busca)}" style="min-width:260px">
-    <span class="grow"></span><button class="btn" onclick="exportarFatura('excel')">Exportar Excel</button><button class="btn" onclick="exportarFatura('pdf')">PDF / imprimir</button></div>
-  ${caixaFiltros('fat', avanc, ativos)}`;
+  // busca e exportar ficam ao lado do botão dos filtros (visíveis com os filtros recolhidos), igual às outras telas
+  return caixaFiltros('fat', avanc, ativos, `<input id="ftB" placeholder="Buscar descrição, estabelecimento, categoria..." value="${esc(FTF.busca)}" style="flex:1;min-width:220px;max-width:520px">
+    <span class="grow"></span><button class="btn" onclick="exportarFatura('excel')">Exportar Excel</button><button class="btn" onclick="exportarFatura('pdf')">PDF / imprimir</button>`);
 }
 window.exportarFatura = modo => {
   const cartoes=contasE().filter(c=>c.tipo==='cartao'&&c.ativo&&(!FTF.cartao||c.id===FTF.cartao)); const L=[];
