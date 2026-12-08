@@ -81,7 +81,7 @@ function pintarNotas(){
   const pill = x => x.sit==='emitida' ? '<span class="pill ok">Emitida</span>' : x.sit==='cancelada' ? '<span class="pill late">Cancelada</span>' : '<span class="pill" style="background:#fff4e0;color:#9a5b00">Pendente</span>';
   const acoes = x => {
     const l = x.l, bts = [];
-    if(x.e && x.e.nfse_xml) bts.push(`<button class="btn sm" onclick="baixarDanfse('${l.id}')">Baixar NF</button>`);
+    if(x.e && x.e.nfse_xml) bts.push(`<button class="btn sm" onclick="baixarDanfse('${l.id}')" title="Abre a nota (DANFSe) para salvar em PDF ou imprimir">Baixar NF</button><button class="btn sm" onclick="baixarXmlNota(${jsArg(x.e.id)})" title="Arquivo XML da nota (para o contador)">XML</button>`);
     else if(x.origem==='fora') bts.push(`<span class="muted" style="font-size:11px;margin-right:4px" title="Nota emitida no portal do governo. Use o botão Buscar notas do portal para trazer o arquivo dela.">sem arquivo</span>`);
     if(x.sit==='pendente' && ehDono()) bts.push(`<button class="btn sm pri" onclick="emitirNfse('${l.id}')">Emitir</button>`);
     bts.push(`<button class="btn sm" onclick="formLanc('${l.id}')">Lançamento</button>`);
@@ -139,6 +139,14 @@ window.exportarNotas = () => {
   XLSX.writeFile(wb, `notas-fiscais-${NF.de}-a-${NF.ate}.xlsx`);
 };
 
+// XML da nota: arquivo para o contador
+function salvarXml(xml, nome){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([xml],{type:'application/xml'})); a.download=nome; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500); }
+window.baixarXmlNota = id => { const e=nfEmis.find(x=>x.id===id); if(!e?.nfse_xml){ toast('Arquivo da nota não encontrado.'); return; } salvarXml(e.nfse_xml, `NFS-e ${e.numero||''}.xml`); };
+// notas trazidas do portal que ainda não têm lançamento: baixar mesmo assim
+let nfSemLanc = [];
+window.baixarNotaPortal = (i, tipo) => { const n=nfSemLanc[i]; if(!n?.xml){ toast('Arquivo da nota não veio na busca. Busque de novo.'); return; }
+  if(tipo==='xml') return salvarXml(n.xml, `NFS-e ${n.numero}.xml`);
+  const w=window.open('','_blank'); if(!w){ toast('Permita a abertura de janelas para ver a nota.'); return; } w.document.write(htmlDanfse(n.xml, !!n.cancelada)); w.document.close(); };
 // busca no Ambiente Nacional as notas emitidas fora do sistema e liga ao lançamento pelo número da nota
 window.importarNotas = async () => {
   abrirModal(`<h3>Buscar notas do portal</h3>
@@ -156,13 +164,13 @@ window.importarNotas = async () => {
     const { data:x } = await sb.from('nfse_importacoes').select('status,erro,resultado').eq('id',id).maybeSingle();
     if(x?.status==='erro'){ $('#niErr').textContent = 'A busca falhou: '+(x.erro||'erro sem descrição'); $('#niProg').textContent=''; return; }
     if(x?.status==='concluida'){
-      const r = x.resultado||{}, sem = r.sem||[];
+      const r = x.resultado||{}, sem = r.sem||[]; nfSemLanc = sem;
       $('#niProg').textContent = '';
       $('#niRes').innerHTML = `<div class="card" style="margin:8px 0;padding:10px 12px;font-size:13px">
         <b>${r.lidas||0}</b> nota(s) encontrada(s) no Ambiente Nacional · <b>${r.ligadas||0}</b> ligada(s) agora a lançamentos · ${r.ja||0} já estavam no sistema</div>
         ${sem.length?`<p style="font-size:13px;margin:10px 0 6px"><b>${sem.length} nota(s) sem lançamento correspondente</b> <span class="muted">(nenhum lançamento com esse nº de NF). Para ligar, informe o número no lançamento e busque de novo.</span></p>
         <div class="tbl-wrap" style="max-height:40vh"><table><thead><tr><th>Nº</th><th>Competência</th><th>Tomador</th><th class="num">Valor</th><th></th></tr></thead><tbody>
-        ${sem.map(n=>`<tr><td><b>${esc(n.numero)}</b></td><td>${fdata(n.competencia)}</td><td>${esc(n.tomador||'')}</td><td class="num">${n.valor!=null?brl(n.valor):''}</td><td>${n.cancelada?'<span class="pill late">cancelada</span>':''}${n.erro?` <span class="neg" title="${esc(n.erro)}">erro</span>`:''}</td></tr>`).join('')}
+        ${sem.map((n,i)=>`<tr><td><b>${esc(n.numero)}</b></td><td>${fdata(n.competencia)}</td><td>${esc(n.tomador||'')}</td><td class="num">${n.valor!=null?brl(n.valor):''}</td><td style="white-space:nowrap">${n.cancelada?'<span class="pill late">cancelada</span> ':''}${n.erro?`<span class="neg" title="${esc(n.erro)}">erro</span> `:''}${n.xml?`<button class="btn sm" onclick="baixarNotaPortal(${i})">Baixar NF</button> <button class="btn sm" onclick="baixarNotaPortal(${i},'xml')">XML</button>`:''}</td></tr>`).join('')}
         </tbody></table></div>`:''}`;
       return;
     }

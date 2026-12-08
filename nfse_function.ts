@@ -124,12 +124,12 @@ async function concluirImportacao(imp: any, body: any) {
     const ex = conhecidas.get(chave);
     if (ex) { ja++; if (n.cancelada) await admin.from("nfse_emissoes").update({ cancel_status: "cancelada" }).eq("id", ex.id).neq("cancel_status", "cancelada"); continue; }
     const l = (lancs || []).find((x) => String(parseInt(dig(x.nf_numero)) || "") === numero && !ocupado.has(x.id));
-    if (!l) { sem.push(info); continue; }
+    if (!l) { sem.push({ ...info, xml }); continue; } // o XML vai junto para o sistema poder baixar a nota
     const { error } = await admin.from("nfse_emissoes").insert({ user_id: dono, lancamento_id: l.id, cliente_id: l.cliente_id, ambiente: imp.ambiente, serie: 0, ndps: Number(numero),
       valor: info.valor ?? l.valor, descricao: (tag(xml, "xDescServ") || "Serviço").slice(0, 2000), competencia: info.competencia || agora.slice(0, 10),
       toma_doc: tag(toma, "CPF") || tag(toma, "CNPJ") || null, toma_nome: info.tomador || null, status: "emitida", numero, chave, nfse_xml: xml, origem: "importada",
       ...(n.cancelada ? { cancel_status: "cancelada" } : {}) });
-    if (error) { sem.push({ ...info, erro: error.message.slice(0, 200) }); continue; }
+    if (error) { sem.push({ ...info, xml, erro: error.message.slice(0, 200) }); continue; }
     ocupado.add(l.id); ligadas++;
   }
   sem.sort((a, b) => Number(b.numero) - Number(a.numero));
