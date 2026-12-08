@@ -7,7 +7,7 @@ const URL_SB = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin = createClient(URL_SB, SERVICE);
 const BUCKET = "assinaturas";
-const SITE = "https://advmarcosjus-blip.github.io/sistema-bb/";
+const SITE = "https://sistema.barbosaebiondi.adv.br/";
 const ESCRITORIO = "Barbosa e Biondi Advogados";
 
 const cors = {

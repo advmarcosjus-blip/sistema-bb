@@ -16,7 +16,7 @@ const cors = {
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 const aleatoria = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("") + "Aa1!";
 // só volta para o próprio sistema (o Supabase ainda confere a lista de endereços permitidos)
-const volta = (u: unknown) => (typeof u === "string" && /^https:\/\/advmarcosjus-blip\.github\.io\/sistema-bb(-teste)?\/(index\.html)?$/.test(u) ? u : undefined);
+const volta = (u: unknown) => (typeof u === "string" && (/^https:\/\/advmarcosjus-blip\.github\.io\/sistema-bb(-teste)?\/(index\.html)?$/.test(u) || /^https:\/\/sistema\.barbosaebiondi\.adv\.br\/(index\.html)?$/.test(u)) ? u : undefined);
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
