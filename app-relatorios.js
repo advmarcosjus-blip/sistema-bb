@@ -467,7 +467,7 @@ const FILTROS = {rel:RF, lanc:LF, pend:PDF};
 const VIEW_DO = {rel:'relatorios', lanc:'lancamentos', pend:'pendentes'};
 FILTROS.hon = HF; VIEW_DO.hon = 'honorarios'; FILTROS.custas = CUF; VIEW_DO.custas = 'custas';
 function nFiltros(ctx){ const F=FILTROS[ctx], P=novoFiltro(FILTRO_PADRAO[ctx]); let n=0;
-  ['busca','vmin','vmax'].forEach(k=>{ if(F[k]!==P[k]) n++; });
+  ['vmin','vmax'].forEach(k=>{ if(F[k]!==P[k]) n++; }); // a busca fica fora da caixa de filtros
   ['tipo','sit','nat','parc','nf'].forEach(k=>{ if(JSON.stringify(arrF(F[k]).slice().sort())!==JSON.stringify(arrF(P[k]).slice().sort())) n++; });
   ['cats','contas','favs','clis','procs','terc'].forEach(k=>{ if((F[k]||[]).length) n++; });
   if(F.escopo!=='atual') n++; if(F.preset!==P.preset) n++; return n; }
@@ -604,7 +604,6 @@ function painelFiltros(ctx){
       ${(()=>{ const ns=[...new Set(S.lanc.filter(l=>escs.includes('pessoal')&&(deTerceiro(l)||ehAdiant(l))).map(l=>l.terceiro.trim()))].sort(); return ns.length?multiSel('terc','Responsável (outras pessoas)',ns.map(n=>[n,n]),ctx):''; })()}
       ${multiSel('parc','Parcelamento',[['sim','Parcelados'],['nao','À vista']],ctx)}
       ${temEsc?multiSel('nf','Nota fiscal',[['pend','Só NF pendente']],ctx):''}
-      <input data-fid="busca-${ctx}" placeholder="Buscar descrição, favorecido, categoria, valor, nº do processo..." value="${esc(RF.busca)}" oninput="FILTROS['${ctx}'].busca=this.value;relAtualizar('${ctx}')" style="min-width:240px">
       ${pend?'':`<label class="chk" style="margin:0"><input type="checkbox" ${RF.transf?'checked':''} onchange="relSet('transf',this.checked,'${ctx}')"> Incluir transferências</label>`}
       ${ctx==='rel'?`<label class="chk" style="margin:0"><input type="checkbox" ${inclTerc()?'checked':''} onchange="setInclTerc(this.checked)"> ${rotuloTerc(escs)}</label>`:''}
     </div>
@@ -617,7 +616,7 @@ function painelFiltros(ctx){
       <button class="btn" onclick="exportarRelatorio('${ctx}')">Exportar Excel</button>
       <button class="btn" onclick="window.print()">PDF / imprimir</button>
     </div>
-  </div>`, nFiltros(ctx)) + `
+  </div>`, nFiltros(ctx), `<input data-fid="busca-${ctx}" placeholder="Buscar descrição, favorecido, categoria, valor, nº do processo..." value="${esc(RF.busca)}" oninput="FILTROS['${ctx}'].busca=this.value;relAtualizar('${ctx}')" style="flex:1;min-width:220px;max-width:520px">`) + `
   <p class="muted" style="margin:0 0 12px;font-size:12.5px">${esc(relResumoTexto(de,ate,RF))}</p>`;
 }
 VIEWS.relatorios = () => {

@@ -34,8 +34,9 @@ function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
 // no celular os filtros começam recolhidos (preferência separada da do computador)
 const fvKey = k => (matchMedia('(max-width:700px)').matches?'fbb_fvm_':'fbb_fv_')+k;
 const filtVis = k => lsGet(fvKey(k), matchMedia('(max-width:700px)').matches?'0':'1')!=='0';
-function caixaFiltros(k, html, n=0){ const v=filtVis(k);
-  return `<div class="no-print" style="margin-bottom:10px"><button class="btn sm" onclick="togFiltros('${k}',this)" data-n="${n}">${v?'▴ Esconder filtros':'▾ Mostrar filtros'}${n?` · ${n} ativo${n>1?'s':''}`:''}</button></div><div id="fbox-${k}" class="${v?'':'hidden'}">${html}</div>`; }
+// fora: campo de busca que fica sempre à vista, ao lado do botão (dá para buscar com os filtros recolhidos)
+function caixaFiltros(k, html, n=0, fora=''){ const v=filtVis(k);
+  return `<div class="no-print" style="margin-bottom:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn sm" onclick="togFiltros('${k}',this)" data-n="${n}">${v?'▴ Esconder filtros':'▾ Mostrar filtros'}${n?` · ${n} ativo${n>1?'s':''}`:''}</button>${fora}</div><div id="fbox-${k}" class="${v?'':'hidden'}">${html}</div>`; }
 window.togFiltros=(k,b)=>{ const v=!filtVis(k); lsSet(fvKey(k), v?'1':'0'); document.getElementById('fbox-'+k)?.classList.toggle('hidden',!v); const n=+b.dataset.n; b.textContent=(v?'▴ Esconder filtros':'▾ Mostrar filtros')+(n?` · ${n} ativo${n>1?'s':''}`:''); };
 
 const S = {
