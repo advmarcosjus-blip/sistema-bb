@@ -13,6 +13,8 @@ function painelRender(nome){
   let cfg = lerPref('painel_'+nome) || PAINEL_PADRAO[nome];
   // os cartões saíram do quadro de saldos: garante o quadro próprio dos cartões logo depois dele
   if(cfg.some(c=>c.id==='saldos'&&c.on!==false) && !cfg.some(c=>c.id==='cartoes_lim')){ cfg=cfg.slice(); cfg.splice(cfg.findIndex(c=>c.id==='saldos')+1,0,{id:'cartoes_lim'}); }
+  // despesas de outras pessoas: o quadro aparece sozinho no Pessoal quando há alguma
+  if(nome==='pessoal' && !cfg.some(c=>c.id==='terceiros') && S.lanc.some(l=>l.terceiro)){ cfg=cfg.slice(); const i=cfg.findIndex(c=>c.id==='cartoes_lim'); cfg.splice(i<0?cfg.length:i+1,0,{id:'terceiros'}); }
   const itens = cfg.filter(c=>c.on!==false).map(c=>({c, w: c.custom ? CUSTOM[g].widget(c) : W[c.id]})).filter(x=>x.w && (!x.w.ok || x.w.ok()));
   const span = t => t==='card' ? 'grid-column:span 2' : t==='full' ? 'grid-column:1/-1' : '';
   $('#view').innerHTML = `${S.area==='fin'?avisoPrevistos():''}<div class="row no-print" style="margin-bottom:10px"><span class="grow"></span><button class="btn sm" onclick="personalizarPainel('${nome}')">⚙ Personalizar painel</button></div>
@@ -67,12 +69,15 @@ const msLer = id => [...document.querySelectorAll('#'+id+' input:checked')].map(
 const PER_IND = {mes:'Mês selecionado', mesant:'Mês anterior', tri:'Trimestre', ano:'Ano', '12m':'Últimos 12 meses', tudo:'Todo o período', prox30:'Vencendo nos próximos 30 dias', prox7:'Vencendo nos próximos 7 dias'};
 // no Pessoal, receita na categoria "P/ pagar contas" é só dinheiro de passagem: não entra nos números do painel
 const soPassagem = l => S.escopo==='pessoal' && l.tipo==='receita' && l.categoria_id && (byId(S.categorias,l.categoria_id)?.nome||'').normalize('NFD').replace(/[^a-z]/gi,'').toLowerCase().includes('pagarcontas');
+// despesa de outra pessoa paga na minha conta/cartão: sai do dinheiro, mas não é gasto meu
+const deTerceiro = l => S.escopo==='pessoal' && l.tipo==='despesa' && !!l.terceiro;
+const pillTerc = l => l.terceiro && l.escopo==='pessoal' ? ` <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa de outra pessoa: não entra nas suas despesas">👤 ${esc(l.terceiro)}</span>` : '';
 function finBase(){
-  const L = lancE().filter(l=>l.tipo!=='transferencia' && !soPassagem(l)); const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
+  const Ltodos = lancE().filter(l=>l.tipo!=='transferencia' && !soPassagem(l)), L = Ltodos.filter(l=>!deTerceiro(l)); const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
   const doMes=L.filter(l=>ym(l.data)===S.mes), rec=doMes.filter(l=>l.tipo==='receita'), desp=doMes.filter(l=>l.tipo==='despesa');
-  const pend=L.filter(l=>!l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), venc=pend.filter(l=>(l.vencimento||l.data)<hoje());
+  const pend=Ltodos.filter(l=>!l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), venc=pend.filter(l=>(l.vencimento||l.data)<hoje());
   const contas=contasE().filter(c=>c.ativo && c.tipo!=='cartao');
-  return {L,sum,doMes,rec,desp,pend,venc,contas};
+  return {L,Ltodos,sum,doMes,rec,desp,pend,venc,contas};
 }
 WIDGETS.fin = {
   saldo:{t:'Saldo em contas',tam:'kpi',f:()=>{ const {contas}=finBase(); const s=contas.reduce((a,c)=>a+saldoConta(c),0); const {pend,sum}=finBase(); const proj=s+sum(pend.filter(l=>l.tipo==='receita'))-sum(pend.filter(l=>l.tipo==='despesa'&&byId(S.contas,l.conta_id)?.tipo!=='cartao')); return kpiHtml('Saldo em contas',brl(s),'após receber e pagar o pendente: '+brl(proj),s<0?'neg':''); }},
@@ -102,6 +107,10 @@ WIDGETS.fin = {
       const mA=mesFatura(c,hoje()), mF=ym(addMeses(mA+'-01',-1)), fechada=vencFatura(c,mF)>=hoje()?tot(mF):0;
       const info=(fechada?`fechada ${brl(fechada)} vence ${fdata(vencFatura(c,mF)).slice(0,5)} · `:'')+`atual ${brl(tot(mA))} vence ${fdata(vencFatura(c,mA)).slice(0,5)}`;
       return `<div class="list-item" style="display:block"><div class="row"><span class="grow"><b>${esc(c.nome)}</b><br><span class="muted" style="font-size:12px">fatura ${info}</span></span><span>${linhaCartao(c)}</span></div>${L?`<div style="height:6px;background:#e6e8ec;border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${pct>85?'#c62828':'var(--accent)'};border-radius:4px"></div></div><div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(L)}</div>`:''}</div>`; }).join('')||'<div class="empty">Nenhum cartão cadastrado.</div>'}`; }, ir:()=>{ S.view='cartoes'; render(); }},
+  terceiros:{t:'Lista: despesas de outras pessoas',tam:'card',ok:()=>S.escopo==='pessoal',f:()=>{ const {Ltodos}=finBase(); const por={};
+    Ltodos.filter(l=>deTerceiro(l)).forEach(l=>{ const k=l.terceiro.trim(), p=por[k]||(por[k]={mes:0,aberto:0}); if(ym(l.data)===S.mes) p.mes+=Number(l.valor); if(!l.pago) p.aberto+=Number(l.valor); });
+    const ps=Object.entries(por).filter(([,v])=>v.mes||v.aberto).sort((a,b)=>b[1].mes-a[1].mes);
+    return `<h3>Despesas de outras pessoas</h3>${ps.map(([n,v])=>`<div class="list-item"><span class="grow">👤 ${esc(n)}${v.aberto?`<br><span class="muted" style="font-size:12px">em aberto ${brl(v.aberto)}</span>`:''}</span><b>${brl(v.mes)}</b></div>`).join('')||'<div class="empty">Nenhuma neste mês.</div>'}`; }},
   atraso_cli:{t:'Lista: clientes em atraso',tam:'card',ok:()=>S.escopo==='escritorio',f:()=>{ const {venc}=finBase(); const por={}; venc.filter(l=>l.tipo==='receita' && l.natureza_honorario!=='sucumbencia').forEach(l=>{ const k=l.cliente_id||'—'; por[k]=(por[k]||0)+Number(l.valor); });
     return `<h3>Clientes em atraso</h3>${Object.entries(por).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([id,v])=>`<div class="list-item"><span class="grow">${esc(id==='—'?'Sem cliente':nomeCli(id))}</span><b class="neg">${brl(v)}</b></div>`).join('')||'<div class="empty">Ninguém em atraso.</div>'}`; }},
 };
@@ -114,7 +123,7 @@ function graficoCat(el, tipo){
     options:{maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'right',labels:{boxWidth:10,color:'#5f6670'}},tooltip:{callbacks:{label:c=>' '+c.label+': '+brl(c.raw)}}}}}));
 }
 const PADRAO_FIN = ['saldo','rec_mes','desp_mes','res_mes','a_receber','a_pagar','vencidos','graf_fluxo','graf_cat','prox_venc','saldos','cartoes_lim'].map(id=>({id}));
-PAINEL_PADRAO.pessoal = PADRAO_FIN; PAINEL_PADRAO.escritorio = PADRAO_FIN.concat([{id:'atraso_cli'}]);
+PAINEL_PADRAO.pessoal = PADRAO_FIN.concat([{id:'terceiros'}]); PAINEL_PADRAO.escritorio = PADRAO_FIN.concat([{id:'atraso_cli'}]);
 function finFiltrar(c){
   let L=lancE().filter(l=>l.tipo!=='transferencia'); const h=hoje();
   if(c.tipo) L=L.filter(l=>l.tipo===c.tipo);
@@ -249,7 +258,7 @@ function tabelaLanc(L){
   if(!L.length) return '<div class="empty">Nenhum lançamento.</div>';
   return `<table><thead><tr><th>Data</th><th>Descrição</th><th>Favorecido</th><th>Categoria</th><th>Conta</th><th>Vencimento</th><th>Situação</th><th class="num">Valor</th><th class="no-print"></th></tr></thead><tbody>
   ${L.map(l=>{ const st=statusL(l); const sinal=l.tipo==='receita'?'':l.tipo==='despesa'?'−':'⇄ ';
-    return `<tr style="cursor:pointer" ondblclick="formLanc('${l.id}')"><td>${fdata(l.data)}</td><td><a style="cursor:pointer;color:inherit" onclick="formLanc('${l.id}')">${esc(l.descricao)}</a>${sufParc(l)}${l.cliente_id?`<br><span class="muted">${esc(nomeCli(l.cliente_id))}</span>`:''}</td><td>${esc(nomeFav(l.favorecido_id))}</td>
+    return `<tr style="cursor:pointer" ondblclick="formLanc('${l.id}')"><td>${fdata(l.data)}</td><td><a style="cursor:pointer;color:inherit" onclick="formLanc('${l.id}')">${esc(l.descricao)}</a>${sufParc(l)}${pillTerc(l)}${l.cliente_id?`<br><span class="muted">${esc(nomeCli(l.cliente_id))}</span>`:''}</td><td>${esc(nomeFav(l.favorecido_id))}</td>
     <td>${l.tipo==='transferencia'?`<span class="muted">${entreAreas(l)?'Entre Pessoal e Escritório':'Transferência'}</span>`:esc(nomeCat(l.categoria_id))}</td>
     <td>${esc(nomeContaA(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeContaA(l.conta_destino_id)):''}</td>
     <td>${fdata(l.vencimento)}</td><td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transferência':st.t}</span></td>
@@ -349,7 +358,7 @@ VIEWS.cartoes = () => {
     const pago = S.lanc.filter(l=>l.tipo==='transferencia' && l.conta_destino_id===c.id && meses.some(m=>l.obs===('fatura:'+m))).reduce((s,l)=>s+Number(l.valor),0);
     const usado = -saldoConta(c);
     const venc = vencFatura(c,mIni);
-    const linha = (l,cinza) => `<tr${cinza?' style="color:#8a8f98"':''}>${multi?`<td>${nomeFat(l._fat)}</td>`:''}<td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}${l.escopo==='escritorio'&&S.escopo==='pessoal'?' <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa do escritório paga com este cartão">🏢 Escritório</span>':''}${l.tipo==='receita'?' <span class="pill ok" style="font-size:11px;padding:1px 7px">estorno</span>':''}${l.favorecido_id?`<br><span class="muted" style="font-size:12px">${esc(nomeFav(l.favorecido_id))}</span>`:''}</td><td>${esc(nomeCat(l.categoria_id))}</td><td class="num">${brl(vl(l))}</td><td class="num"><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;
+    const linha = (l,cinza) => `<tr${cinza?' style="color:#8a8f98"':''}>${multi?`<td>${nomeFat(l._fat)}</td>`:''}<td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}${l.escopo==='escritorio'&&S.escopo==='pessoal'?' <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa do escritório paga com este cartão">🏢 Escritório</span>':''}${pillTerc(l)}${l.tipo==='receita'?' <span class="pill ok" style="font-size:11px;padding:1px 7px">estorno</span>':''}${l.favorecido_id?`<br><span class="muted" style="font-size:12px">${esc(nomeFav(l.favorecido_id))}</span>`:''}</td><td>${esc(nomeCat(l.categoria_id))}</td><td class="num">${brl(vl(l))}</td><td class="num"><button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;
     const nc = multi?4:3;
     return `<div class="card" style="margin-bottom:14px">
       <div class="row" style="margin-bottom:10px"><h3 class="grow" style="margin:0">${esc(c.nome)}</h3>

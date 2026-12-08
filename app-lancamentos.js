@@ -31,6 +31,8 @@ window.formLanc = (id, pre={}) => {
     <label class="f" id="wForma"><span>Forma de pagamento</span><select id="lForma"><option value="">—</option>${FORMAS_PG.concat(l.forma_pagamento&&!FORMAS_PG.includes(l.forma_pagamento)?[l.forma_pagamento]:[]).map(f=>`<option ${l.forma_pagamento===f?'selected':''}>${f}</option>`).join('')}</select></label>
     <label class="f" id="wVenc"><span>Vencimento</span><input id="lVenc" type="date" min="2000-01-01" max="2100-12-31" value="${l.vencimento||''}"></label>
     <label class="chk s2" id="wPago"><input type="checkbox" id="lPago" ${l.pago?'checked':''}> <span id="lPagoLbl">Já foi pago</span></label>
+    ${!isEsc?`<label class="chk s2" id="wTerc"><input type="checkbox" id="lTerc" ${l.terceiro?'checked':''}> Despesa de outra pessoa (não entra nas minhas despesas)</label>
+    <label class="f s2 ${l.terceiro?'':'hidden'}" id="wTercNome"><span>Responsável financeiro</span><input id="lTercNome" list="dlTerc" autocomplete="off" value="${esc(l.terceiro||'')}" placeholder="Nome de quem deve esta despesa"><datalist id="dlTerc">${[...new Set(S.lanc.filter(x=>x.terceiro).map(x=>x.terceiro))].sort().map(n=>`<option value="${esc(n)}">`).join('')}</datalist></label>`:''}
     <label class="f hidden" id="wDataPg"><span id="lDataPgLbl">Data do pagamento</span><input id="lDataPg" type="date" min="2000-01-01" max="2100-12-31" value="${l.data_pagamento||''}"></label>
     ${isEsc?`
     <label class="f" id="wCli"><span>Cliente</span><select id="lCli"><option value="">—</option>${S.clientes.map(c=>`<option value="${c.id}" ${c.id===l.cliente_id?'selected':''}>${esc(nomeCliExib(c))}</option>`).join('')}</select></label>
@@ -66,6 +68,7 @@ window.formLanc = (id, pre={}) => {
     $('#lContaLbl').textContent = tr?'Conta de origem':'Conta';
     { const sel=$('#lConta').value||l.conta_id; $('#lConta').innerHTML='<option value="">—</option>'+(tr?optTodas(sel):optContas(sel)); }
     $('#lPagoLbl').textContent = tipo==='receita'?'Já foi recebido':'Já foi pago';
+    if($('#wTerc')){ $('#wTerc').classList.toggle('hidden',tipo!=='despesa'); $('#wTercNome').classList.toggle('hidden',tipo!=='despesa'||!$('#lTerc').checked); }
     $('#wFav').classList.toggle('hidden',tr); $('#lFavLbl').textContent = tipo==='receita'?'Recebido de':'Pago a';
     const cat=$('#lCat').value||l.categoria_id;
     $('#lCat').innerHTML='<option value="">Sem categoria</option>'+catsE(tipo==='transferencia'?null:tipo).map(c=>`<option value="${c.id}" ${c.id===cat?'selected':''}>${esc(c.nome)}</option>`).join('');
@@ -85,6 +88,7 @@ window.formLanc = (id, pre={}) => {
   $('#lDataPg').addEventListener('input',()=>{ $('#lDataPg').dataset.auto='0'; });
   if(!l.data_pagamento) $('#lDataPg').dataset.auto='1';
   ['#lPago','#lVenc','#lData','#lConta'].forEach(sel=>$(sel).addEventListener('change',pintarDataPg));
+  if($('#lTerc')) $('#lTerc').addEventListener('change',()=>{ const v=$('#lTerc').checked; $('#wTercNome').classList.toggle('hidden',!v); if(v) $('#lTercNome').focus(); });
   $('#lTipoSeg').addEventListener('click',()=>setTimeout(pintarDataPg));
   pintarDataPg();
   // contrato do cliente: a lista segue o cliente e o processo; se só houver um contrato, já preenche
@@ -134,6 +138,8 @@ window.formLanc = (id, pre={}) => {
     const desc=$('#lDesc').value.trim(), valor=Number($('#lValor').value), data=$('#lData').value;
     if(!desc||!(valor>0)||!data){ $('#lErr2').textContent='Preencha descrição, valor e data.'; return; }
     if(!dataValida(data)){ $('#lErr2').textContent='Data inválida ('+fdata(data)+'). Confira o ano.'; return; }
+    const terc = !isEsc && tipo==='despesa' && $('#lTerc')?.checked ? $('#lTercNome').value.trim() : '';
+    if(!isEsc && tipo==='despesa' && $('#lTerc')?.checked && !terc){ $('#lErr2').textContent='Informe o responsável financeiro pela despesa.'; return; }
     if(tipo!=='transferencia' && $('#lPago').checked && $('#lDataPg').value && !dataValida($('#lDataPg').value)){ $('#lErr2').textContent='Data do pagamento inválida. Confira o ano.'; return; }
     const vDig=$('#lVenc').value; if(tipo!=='transferencia' && vDig && !dataValida(vDig)){ $('#lErr2').textContent='Vencimento inválido ('+fdata(vDig)+'). Confira o ano.'; return; }
     let favId=null; const favNome=tipo==='transferencia'?'':$('#lFav').value.trim();
@@ -151,6 +157,7 @@ window.formLanc = (id, pre={}) => {
       ...(isEsc?{declarado:tipo==='receita'&&$('#lDecl').value==='sim', numero_contrato:tipo==='receita'||tipo==='despesa'?($('#lCtr').value.trim()||null):null, nf_emitida:tipo==='receita'&&$('#lNf').value==='sim', nf_numero:tipo==='receita'&&$('#lNf').value==='sim'?($('#lNfNum').value.trim()||null):null}:{}),
       forma_pagamento: tipo==='transferencia' ? null : ehCartao ? 'Cartão de crédito' : ($('#lForma').value||null),
       favorecido_id:favId, obs:$('#lObs').value.trim()||null};
+    if(terc || ed?.terceiro) base.terceiro = terc || null; // só envia o campo quando usado (não quebra antes da migração 43)
     const modoTot = !!ed && $('#lModoEd')?.value==='total';
     if(modoTot){ const pg=S.lanc.filter(x=>x.grupo_id===ed.grupo_id&&x.pago).reduce((s,x)=>s+Number(x.valor),0); if(valor<=pg){ $('#lErr2').textContent=`O total precisa ser maior que o já pago nesta série (${brl(pg)}).`; return; } }
     const nNovo = ed && $('#lNEd') ? Math.max(1,Math.min(600,Math.round(Number($('#lNEd').value)||1))) : null;
@@ -172,7 +179,7 @@ window.formLanc = (id, pre={}) => {
       await sincReembolso(ed);
       if(ed.grupo_id && $('#lGrupo')?.checked){
         const seguintes=S.lanc.filter(x=>x.grupo_id===ed.grupo_id && x.parcela>ed.parcela && !x.pago); // as já pagas ficam como estão
-        const upd={descricao:desc,...(modoTot?{}:{valor}),categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario,forma_pagamento:base.forma_pagamento,...('numero_contrato' in base?{numero_contrato:base.numero_contrato}:{})};
+        const upd={descricao:desc,...(modoTot?{}:{valor}),categoria_id:base.categoria_id,favorecido_id:favId,conta_id:conta,cliente_id:base.cliente_id,processo_id:base.processo_id,natureza_honorario:base.natureza_honorario,forma_pagamento:base.forma_pagamento,...('numero_contrato' in base?{numero_contrato:base.numero_contrato}:{}),...('terceiro' in base?{terceiro:base.terceiro}:{})};
         if(seguintes.length){ if(!modoTot) upd.valor_original=null; const sg=seguintes.filter(x=>!x.antecipacao); if(sg.length){ await q(sb.from('lancamentos').update(upd).in('id',sg.map(x=>x.id))); sg.forEach(x=>Object.assign(x,upd)); } const an=seguintes.filter(x=>x.antecipacao); if(an.length){ const {valor_original:_,...u2}=upd; await q(sb.from('lancamentos').update(u2).in('id',an.map(x=>x.id))); an.forEach(x=>Object.assign(x,u2)); } }
         // data (competência/compra) ou vencimento alterados: as parcelas seguintes acompanham, mês a mês
         if(seguintes.length && (data!==dataAnt || venc!==vencAnt)){
