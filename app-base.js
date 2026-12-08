@@ -216,6 +216,8 @@ async function iniciar(){
   const cargasDono = () => { const o={ fin: tm('Financeiro (tudo)', carregar()), prefs: tm('Preferências', carregarPrefs()), cfg: window.carregarConfig ? tm('Configurações', carregarConfig()) : null };
     Object.values(o).forEach(p=>p&&p.catch(()=>{})); window._prefsP=o.prefs; return o; };
   const pre = lsGet(kPapel)==='dono' ? cargasDono() : null;
+  // até as permissões chegarem, vale o papel da última vez (o menu não some se trocar de área nesse meio-tempo)
+  if(pre) S.papel='dono';
   const [rd, rm] = await tm('Permissões do usuário', Promise.all([sb.rpc('dono_id'), sb.rpc('vincular_membro')]));
   S.donoId = rd.data; S.membro = rm.data;
   S.papel = S.user.id===S.donoId ? 'dono' : (S.membro && S.membro.ativo ? 'membro' : 'sem'); lsSet(kPapel, S.papel);
@@ -237,6 +239,7 @@ async function iniciar(){
     // (agenda, publicações, andamentos, assinaturas) terminam de carregar em segundo plano.
     const c = pre || cargasDono();
     const procP = tm('Processos (tudo)', window.carregarProc ? carregarProc() : Promise.resolve());
+    window._procCarregando=true; procP.catch(()=>{}).finally(()=>{ window._procCarregando=false; });
     await Promise.all([c.fin, c.prefs, c.cfg]); await semearCategorias();
     if(S.area==='proc'){ await procP; S.view=S.viewProc; }
     await tm('Desenhar a tela', Promise.resolve().then(render));
@@ -471,7 +474,9 @@ function render(){
   destruirGraficos();
   VIEWS[S.view]();
 }
-document.querySelector('.area-switch').onclick = e => { const b=e.target.closest('button'); if(!b) return; S.area=b.dataset.area; lsSet('fbb_area',S.area); S.view = S.area==='proc' ? S.viewProc : S.viewFin; render(); window.scrollTo(0,0); };
+document.querySelector('.area-switch').onclick = e => { const b=e.target.closest('button'); if(!b) return; S.area=b.dataset.area; lsSet('fbb_area',S.area); S.view = S.area==='proc' ? S.viewProc : S.viewFin; render(); window.scrollTo(0,0);
+  // processos ainda carregando (logo depois de entrar): avisa em vez de mostrar a tela vazia; quando chegar, a tela se redesenha
+  if(S.area==='proc' && window._procCarregando) $('#view').innerHTML='<div class="card empty">Carregando processos...</div>'; };
 document.querySelector('.escopo-switch').onclick = e => { const b=e.target.closest('button'); if(!b) return; S.escopo=b.dataset.esc; lsSet('fbb_escopo',S.escopo); LF.cats=[];LF.contas=[];LF.favs=[];RF.cats=[];RF.contas=[];RF.favs=[]; render(); };
 $('#nav').onclick = e => { const a=e.target.closest('a[data-v]'); if(!a) return; S.view=a.dataset.v; render(); window.scrollTo(0,0); };
 $('#pPrev').onclick = () => { S.mes = ym(addMeses(S.mes+'-01',-1)); render(); };
