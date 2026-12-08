@@ -617,10 +617,13 @@ VIEWS.relatorios = () => {
 
   $('#view').innerHTML = painelFiltros('rel') + `
   <div class="grid g4">
-    ${(()=>{ const pR=rec.filter(l=>l.pago).reduce((a,l)=>a+Number(l.valor),0), pD=desp.filter(l=>l.pago).reduce((a,l)=>a+Number(l.valor),0), real=pR-pD;
+    ${(()=>{ const pR=rec.filter(l=>l.pago).reduce((a,l)=>a+Number(l.valor),0), pD=desp.filter(l=>l.pago).reduce((a,l)=>a+Number(l.valor),0);
+      // resultado: sempre sem despesas de terceiros / custas reembolsáveis (igual ao painel)
+      const meu=x=>!ehDeTerc(x), real=pR-pD-(rec.filter(l=>l.pago&&!meu(l)).reduce((a,l)=>a+Number(l.valor),0)-desp.filter(l=>l.pago&&!meu(l)).reduce((a,l)=>a+Number(l.valor),0)),
+        prevMeu=rec.filter(meu).reduce((a,l)=>a+Number(l.valor),0)-desp.filter(meu).reduce((a,l)=>a+Number(l.valor),0);
       return `<div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(tR)}</div><div class="sub">${brl(pR)} recebido · ${rec.length} lançamento(s)</div></div>
     <div class="card kpi"><div class="lbl">Despesas</div><div class="val">${brl(tD)}</div><div class="sub">${brl(pD)} pago · ${desp.length} lançamento(s)${(()=>{ const t=desp.filter(ehDeTerc).reduce((a,l)=>a+Number(l.valor),0); return t>0.004?' · '+brl(t)+' de terceiros':''; })()}</div></div>
-    <div class="card kpi"><div class="lbl">Resultado realizado</div><div class="val ${real<0?'neg':'pos'}">${brl(real)}</div><div class="sub">recebido − pago · previsto ${brl(tR-tD)}</div></div>`; })()}
+    <div class="card kpi"><div class="lbl">Resultado realizado</div><div class="val ${real<0?'neg':'pos'}">${brl(real)}</div><div class="sub">recebido − pago · previsto ${brl(prevMeu)}${inclTerc()&&L.some(ehDeTerc)?' · sem terceiros':''}</div></div>`; })()}
     <div class="card kpi"><div class="lbl">Em aberto</div><div class="val">${brl(sum(aberto))}</div><div class="sub ${venc.length?'neg':''}">${venc.length?brl(sum(venc))+' vencido':'nada vencido'}</div></div>
   </div>
   ${acr>0.004||desc>0.004?`<div class="grid g2" style="margin-top:14px"><div class="card kpi"><div class="lbl">Acréscimos pagos (juros/multas)</div><div class="val neg">${brl(acr)}</div></div><div class="card kpi"><div class="lbl">Descontos / valores a menor</div><div class="val pos">${brl(desc)}</div></div></div>`:''}

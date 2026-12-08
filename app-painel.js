@@ -103,9 +103,11 @@ WIDGETS.fin = {
   rec_mes:{t:'Receitas do mês',tam:'kpi',f:()=>{ const {rec,sum}=finBase(); return kpiHtml('Receitas do mês',brl(sum(rec)),brl(sum(rec.filter(l=>l.pago)))+' recebido'); }, ir:()=>{ relLimpar('lanc'); LF.tipo='receita'; S.view='lancamentos'; render(); }},
   desp_mes:{t:'Despesas do mês',tam:'kpi',f:()=>{ const {desp,sum}=finBase(); return kpiHtml('Despesas do mês',brl(sum(desp)),brl(sum(desp.filter(l=>l.pago)))+' pago'); }, ir:()=>{ relLimpar('lanc'); LF.tipo='despesa'; S.view='lancamentos'; render(); }},
   // resultado do mês: o que de fato entrou menos o que saiu; o previsto (incluindo o que ainda vai entrar/sair) fica embaixo
-  res_mes:{t:'Resultado do mês',tam:'kpi',f:()=>{ const {L,rec,desp,sum}=finBase(); const noMes=l=>l.pago && ym(l.data_pagamento||l.data)===S.mes;
-    const real=sum(L.filter(l=>l.tipo==='receita'&&noMes(l)))-sum(L.filter(l=>l.tipo==='despesa'&&noMes(l))), prev=sum(rec)-sum(desp);
-    return kpiHtml('Resultado do mês',brl(real),'realizado · previsto '+brl(prev),real<0?'neg':'pos'); }},
+  // resultado: sempre só o que é seu (despesa de outra pessoa e custa reembolsável voltam; não são perda), com ou sem a caixinha
+  res_mes:{t:'Resultado do mês',tam:'kpi',f:()=>{ const {sum}=finBase(); const L=lancE().filter(l=>l.tipo!=='transferencia' && !soPassagem(l) && !ehDeTerc(l));
+    const noMes=l=>l.pago && ym(l.data_pagamento||l.data)===S.mes, doMes=L.filter(l=>ym(l.data)===S.mes);
+    const real=sum(L.filter(l=>l.tipo==='receita'&&noMes(l)))-sum(L.filter(l=>l.tipo==='despesa'&&noMes(l))), prev=sum(doMes.filter(l=>l.tipo==='receita'))-sum(doMes.filter(l=>l.tipo==='despesa'));
+    return kpiHtml('Resultado do mês',brl(real),'realizado · previsto '+brl(prev)+' · '+(S.escopo==='escritorio'?'sem custas reembolsáveis':'sem despesas de terceiros'),real<0?'neg':'pos'); }},
   a_receber:{t:'Total a receber',tam:'kpi',f:()=>{ const {pend,sum,aDevolver,fimM}=finBase(); const r=sum(pend.filter(l=>l.tipo==='receita')), d=sum(aDevolver);
     return kpiHtml('Total a receber',brl(r+d),'vence até '+fdata(fimM).slice(0,5)+', com atrasados'+(d>0.004?' · '+brl(d)+' de outras pessoas':'')); }, ir:()=>{ relLimpar('pend'); pendAteMes(); PDF.tipo='receita'; S.view='pendentes'; render(); }},
   a_pagar:{t:'Total a pagar',tam:'kpi',f:()=>{ const {pend,sum,fimM}=finBase(); return kpiHtml('Total a pagar',brl(sum(pend.filter(l=>l.tipo==='despesa'))),'vence até '+fdata(fimM).slice(0,5)+', com atrasados'); }, ir:()=>{ relLimpar('pend'); pendAteMes(); PDF.tipo='despesa'; S.view='pendentes'; render(); }},
