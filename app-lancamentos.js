@@ -31,13 +31,14 @@ window.formLanc = (id, pre={}) => {
     <label class="f" id="wForma"><span>Forma de pagamento</span><select id="lForma"><option value="">—</option>${FORMAS_PG.concat(l.forma_pagamento&&!FORMAS_PG.includes(l.forma_pagamento)?[l.forma_pagamento]:[]).map(f=>`<option ${l.forma_pagamento===f?'selected':''}>${f}</option>`).join('')}</select></label>
     <label class="f" id="wVenc"><span>Vencimento</span><input id="lVenc" type="date" min="2000-01-01" max="2100-12-31" value="${l.vencimento||''}"></label>
     <label class="chk s2" id="wPago"><input type="checkbox" id="lPago" ${l.pago?'checked':''}> <span id="lPagoLbl">Já foi pago</span></label>
-    ${!isEsc?`<label class="chk s2" id="wTerc"><input type="checkbox" id="lTerc" ${l.terceiro?'checked':''}> Despesa de outra pessoa (não entra nas minhas despesas)</label>
-    <label class="f s2 ${l.terceiro?'':'hidden'}" id="wTercNome"><span>Responsável financeiro</span><input id="lTercNome" list="dlTerc" autocomplete="off" value="${esc(l.terceiro||'')}" placeholder="Nome de quem deve esta despesa"><datalist id="dlTerc">${[...new Set(S.lanc.filter(x=>x.terceiro).map(x=>x.terceiro))].sort().map(n=>`<option value="${esc(n)}">`).join('')}</datalist></label>
+    ${!isEsc?`<label class="chk s2" id="wTerc"><input type="checkbox" id="lTerc" ${l.terceiro?'checked':''}> <span id="lTercLbl">Despesa de outra pessoa (não entra nas minhas despesas)</span></label>
+    <label class="f s2 ${l.terceiro?'':'hidden'}" id="wTercNome"><span id="lTercNomeLbl">Responsável financeiro</span><input id="lTercNome" list="dlTerc" autocomplete="off" value="${esc(l.terceiro||'')}" placeholder="Nome de quem deve esta despesa"><datalist id="dlTerc">${[...new Set(S.lanc.filter(x=>x.terceiro).map(x=>x.terceiro))].sort().map(n=>`<option value="${esc(n)}">`).join('')}</datalist></label>
     ${(()=>{ if(!ed) return `<div class="s2 muted hidden" id="wDevol" style="font-size:12.5px;margin:-4px 0 10px">Quando a pessoa te devolver o dinheiro, abra este lançamento e marque "Já me devolveu".</div>`;
-      const dv=devolucaoDe(ed.id), cs=S.contas.filter(c=>c.escopo==='pessoal'&&c.tipo!=='cartao'&&(c.ativo||c.id===dv?.conta_id));
+      const dv=devolucaoDe(ed.id), cs=S.contas.filter(c=>c.escopo==='pessoal'&&c.tipo!=='cartao'&&(c.ativo||c.id===dv?.conta_id)), dvc=!!ed.devolvido_credito;
       return `<div class="s2 ${l.terceiro?'':'hidden'}" id="wDevol" style="margin:-4px 0 10px;padding:8px 12px;border-radius:7px;background:#f4f7fc">
-      <label class="chk" style="margin:0"><input type="checkbox" id="lDevol" ${dv?'checked':''}> Já me devolveu</label>
-      <div class="fgrid ${dv?'':'hidden'}" id="wDevolC" style="margin-top:8px;grid-template-columns:1fr 1fr 1fr;gap:0 10px">
+      <label class="chk" style="margin:0"><input type="checkbox" id="lDevol" ${dv||dvc?'checked':''}> Já me devolveu</label>
+      <div class="fgrid ${dv||dvc?'':'hidden'}" id="wDevolM" style="margin-top:8px"><label class="f s2"><span>Como devolveu</span><select id="lDevModo"><option value="conta">Me passou o dinheiro</option><option value="credito" ${dvc?'selected':''}>Usar o crédito que já me passou</option></select><small class="muted" id="lDevCred" style="display:block;margin-top:3px;font-size:12px"></small></label></div>
+      <div class="fgrid ${dv&&!dvc?'':'hidden'}" id="wDevolC" style="grid-template-columns:1fr 1fr 1fr;gap:0 10px">
         <label class="f"><span>Entrou na conta</span><select id="lDevConta"><option value="">—</option>${cs.map(c=>`<option value="${c.id}" ${c.id===(dv?.conta_id||'')?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label>
         <label class="f"><span>Data</span><input id="lDevData" type="date" min="2000-01-01" max="2100-12-31" value="${dv?.data||hoje()}"></label>
         <label class="f"><span>Valor (R$)</span><input id="lDevValor" type="number" step="0.01" min="0" value="${dv?dv.valor:ed.valor}"></label></div>
@@ -77,7 +78,10 @@ window.formLanc = (id, pre={}) => {
     $('#lContaLbl').textContent = tr?'Conta de origem':'Conta';
     { const sel=$('#lConta').value||l.conta_id; $('#lConta').innerHTML='<option value="">—</option>'+(tr?optTodas(sel):optContas(sel)); }
     $('#lPagoLbl').textContent = tipo==='receita'?'Já foi recebido':'Já foi pago';
-    if($('#wTerc')){ $('#wTerc').classList.toggle('hidden',tipo!=='despesa'); $('#wTercNome').classList.toggle('hidden',tipo!=='despesa'||!$('#lTerc').checked); $('#wDevol')?.classList.toggle('hidden',tipo!=='despesa'||!$('#lTerc').checked); }
+    if($('#wTerc')){ const okT = tipo==='despesa' || (tipo==='receita' && !ed?.devolucao_de);
+      $('#lTercLbl').textContent = tipo==='receita' ? 'Dinheiro de outra pessoa para pagar contas dela (vira crédito dela, não é receita minha)' : 'Despesa de outra pessoa (não entra nas minhas despesas)';
+      $('#lTercNomeLbl').textContent = tipo==='receita' ? 'De quem é o dinheiro' : 'Responsável financeiro';
+      $('#wTerc').classList.toggle('hidden',!okT); $('#wTercNome').classList.toggle('hidden',!okT||!$('#lTerc').checked); $('#wDevol')?.classList.toggle('hidden',tipo!=='despesa'||!$('#lTerc').checked); }
     $('#wFav').classList.toggle('hidden',tr); $('#lFavLbl').textContent = tipo==='receita'?'Recebido de':'Pago a';
     const cat=$('#lCat').value||l.categoria_id;
     $('#lCat').innerHTML='<option value="">Sem categoria</option>'+catsE(tipo==='transferencia'?null:tipo).map(c=>`<option value="${c.id}" ${c.id===cat?'selected':''}>${esc(c.nome)}</option>`).join('');
@@ -98,7 +102,11 @@ window.formLanc = (id, pre={}) => {
   if(!l.data_pagamento) $('#lDataPg').dataset.auto='1';
   ['#lPago','#lVenc','#lData','#lConta'].forEach(sel=>$(sel).addEventListener('change',pintarDataPg));
   if($('#lTerc')) $('#lTerc').addEventListener('change',()=>{ const v=$('#lTerc').checked; $('#wTercNome').classList.toggle('hidden',!v); $('#wDevol')?.classList.toggle('hidden',!v); if(v) $('#lTercNome').focus(); });
-  if($('#lDevol')) $('#lDevol').addEventListener('change',()=>{ $('#wDevolC').classList.toggle('hidden',!$('#lDevol').checked); if($('#lDevol').checked && !$('#lDevConta').value){ const c=$('#lConta').value; if([...$('#lDevConta').options].some(o=>o.value===c)) $('#lDevConta').value=c; } });
+  const pintaDev = () => { if(!$('#lDevol')) return; const on=$('#lDevol').checked, cr=$('#lDevModo').value==='credito';
+    $('#wDevolM').classList.toggle('hidden',!on); $('#wDevolC').classList.toggle('hidden',!on||cr);
+    const disp=creditoDe($('#lTercNome').value, ed?.id); $('#lDevCred').textContent = `Crédito disponível de ${$('#lTercNome').value.trim()||'—'}: ${brl(Math.max(0,disp))}`+(cr?' · abate do crédito, sem lançar dinheiro de novo':''); };
+  if($('#lDevModo')){ $('#lDevModo').addEventListener('change',pintaDev); $('#lTercNome').addEventListener('input',pintaDev); pintaDev(); }
+  if($('#lDevol')) $('#lDevol').addEventListener('change',()=>{ pintaDev(); if(!$('#lDevol').checked) return; if(creditoDe($('#lTercNome').value, ed?.id)>=Number($('#lValor').value)-0.004 && !devolucaoDe(ed?.id)){ $('#lDevModo').value='credito'; pintaDev(); } if($('#lDevol').checked && !$('#lDevConta').value){ const c=$('#lConta').value; if([...$('#lDevConta').options].some(o=>o.value===c)) $('#lDevConta').value=c; } });
   $('#lTipoSeg').addEventListener('click',()=>setTimeout(pintarDataPg));
   pintarDataPg();
   // contrato do cliente: a lista segue o cliente e o processo; se só houver um contrato, já preenche
@@ -148,9 +156,12 @@ window.formLanc = (id, pre={}) => {
     const desc=$('#lDesc').value.trim(), valor=Number($('#lValor').value), data=$('#lData').value;
     if(!desc||!(valor>0)||!data){ $('#lErr2').textContent='Preencha descrição, valor e data.'; return; }
     if(!dataValida(data)){ $('#lErr2').textContent='Data inválida ('+fdata(data)+'). Confira o ano.'; return; }
-    const terc = !isEsc && tipo==='despesa' && $('#lTerc')?.checked ? $('#lTercNome').value.trim() : '';
-    if(!isEsc && tipo==='despesa' && $('#lTerc')?.checked && !terc){ $('#lErr2').textContent='Informe o responsável financeiro pela despesa.'; return; }
-    const devol = terc && $('#lDevol')?.checked ? {conta:$('#lDevConta').value, data:$('#lDevData').value, valor:Number($('#lDevValor').value)} : null;
+    const tercOk = !isEsc && (tipo==='despesa' || (tipo==='receita' && !ed?.devolucao_de)) && $('#lTerc')?.checked;
+    const terc = tercOk ? $('#lTercNome').value.trim() : (ed?.devolucao_de ? ed.terceiro : '');
+    if(tercOk && !terc){ $('#lErr2').textContent = tipo==='receita' ? 'Informe de quem é o dinheiro.' : 'Informe o responsável financeiro pela despesa.'; return; }
+    const devModo = terc && tipo==='despesa' && $('#lDevol')?.checked ? $('#lDevModo').value : null;
+    if(devModo==='credito'){ const disp=creditoDe(terc, ed?.id); if(valor>disp+0.004){ $('#lErr2').textContent=`Crédito insuficiente: ${terc} tem ${brl(Math.max(0,disp))} disponível.`; return; } }
+    const devol = devModo==='conta' ? {conta:$('#lDevConta').value, data:$('#lDevData').value, valor:Number($('#lDevValor').value)} : null;
     if(devol){ if(!devol.conta){ $('#lErr2').textContent='Escolha em qual conta entrou a devolução.'; return; } if(!dataValida(devol.data)){ $('#lErr2').textContent='Data da devolução inválida.'; return; } if(!(devol.valor>0)){ $('#lErr2').textContent='Informe o valor devolvido.'; return; } }
     if(tipo!=='transferencia' && $('#lPago').checked && $('#lDataPg').value && !dataValida($('#lDataPg').value)){ $('#lErr2').textContent='Data do pagamento inválida. Confira o ano.'; return; }
     const vDig=$('#lVenc').value; if(tipo!=='transferencia' && vDig && !dataValida(vDig)){ $('#lErr2').textContent='Vencimento inválido ('+fdata(vDig)+'). Confira o ano.'; return; }
@@ -170,6 +181,7 @@ window.formLanc = (id, pre={}) => {
       forma_pagamento: tipo==='transferencia' ? null : ehCartao ? 'Cartão de crédito' : ($('#lForma').value||null),
       favorecido_id:favId, obs:$('#lObs').value.trim()||null};
     if(terc || ed?.terceiro) base.terceiro = terc || null; // só envia o campo quando usado (não quebra antes da migração 43)
+    if(devModo==='credito' || ed?.devolvido_credito) base.devolvido_credito = devModo==='credito';
     const modoTot = !!ed && $('#lModoEd')?.value==='total';
     if(modoTot){ const pg=S.lanc.filter(x=>x.grupo_id===ed.grupo_id&&x.pago).reduce((s,x)=>s+Number(x.valor),0); if(valor<=pg){ $('#lErr2').textContent=`O total precisa ser maior que o já pago nesta série (${brl(pg)}).`; return; } }
     const nNovo = ed && $('#lNEd') ? Math.max(1,Math.min(600,Math.round(Number($('#lNEd').value)||1))) : null;

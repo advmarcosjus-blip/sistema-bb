@@ -472,7 +472,7 @@ function relDados(RF=FILTROS.rel){
   if(RF.semCartao) L=L.filter(l=>!ehCompraCartao(l));
   // relatórios: despesas de outras pessoas e custas reembolsáveis seguem a caixinha (a lista de lançamentos e os pendentes mostram tudo)
   const tercSel=RF.terc||[];
-  if(tercSel.length) L=L.filter(l=>l.escopo==='pessoal' && l.terceiro && (l.tipo==='despesa'||l.devolucao_de) && tercSel.includes(l.terceiro.trim()));
+  if(tercSel.length) L=L.filter(l=>l.escopo==='pessoal' && l.terceiro && tercSel.includes(l.terceiro.trim()));
   else if(RF===FILTROS.rel && !inclTerc()) L=L.filter(l=>!ehDeTerc(l));
   L = L.filter(l=>{ const d=ref(l); return d && d>=de && d<=ate; });
   { const t=arrF(RF.tipo); if(t.length) L=L.filter(l=>t.includes(l.tipo)); }
@@ -573,7 +573,7 @@ function painelFiltros(ctx){
       ${temEsc?multiSel('nat','Honorários',Object.entries(NAT).map(([v,t])=>[v,'Honorário '+t.toLowerCase()]).concat([['∅','Não é honorário']]),ctx):''}
       ${temEsc?multiSel('procs','Processos',procsOpt,ctx):''}
       <span class="muted">Valor de</span><input type="number" step="0.01" min="0" data-fid="vmin-${ctx}" value="${RF.vmin}" placeholder="mín." style="width:95px" onchange="relSet('vmin',this.value,'${ctx}')"><span class="muted">a</span><input type="number" step="0.01" min="0" data-fid="vmax-${ctx}" value="${RF.vmax}" placeholder="máx." style="width:95px" onchange="relSet('vmax',this.value,'${ctx}')">
-      ${(()=>{ const ns=[...new Set(S.lanc.filter(l=>escs.includes('pessoal')&&deTerceiro(l)).map(l=>l.terceiro.trim()))].sort(); return ns.length?multiSel('terc','Responsável (outras pessoas)',ns.map(n=>[n,n]),ctx):''; })()}
+      ${(()=>{ const ns=[...new Set(S.lanc.filter(l=>escs.includes('pessoal')&&(deTerceiro(l)||ehAdiant(l))).map(l=>l.terceiro.trim()))].sort(); return ns.length?multiSel('terc','Responsável (outras pessoas)',ns.map(n=>[n,n]),ctx):''; })()}
       ${multiSel('parc','Parcelamento',[['sim','Parcelados'],['nao','À vista']],ctx)}
       ${temEsc?multiSel('nf','Nota fiscal',[['pend','Só NF pendente']],ctx):''}
       <input data-fid="busca-${ctx}" placeholder="Buscar descrição, favorecido, nº do processo..." value="${esc(RF.busca)}" oninput="FILTROS['${ctx}'].busca=this.value;relAtualizar('${ctx}')" style="min-width:240px">

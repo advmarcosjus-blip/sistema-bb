@@ -73,39 +73,51 @@ const soPassagem = l => S.escopo==='pessoal' && l.tipo==='receita' && l.categori
 const deTerceiro = l => l.escopo==='pessoal' && l.tipo==='despesa' && !!l.terceiro;
 // devolução: receita criada quando a pessoa devolve o dinheiro (ligada à despesa por devolucao_de)
 const devolucaoDe = id => S.lanc.find(x=>x.devolucao_de===id);
+// adiantamento: dinheiro que a pessoa te passou antes, para você pagar contas dela (vira crédito dela)
+const ehAdiant = l => l.escopo==='pessoal' && l.tipo==='receita' && !!l.terceiro && !l.devolucao_de;
+const foiDevolvida = l => !!l.devolvido_credito || !!devolucaoDe(l.id);
+const idsDevolvidos = () => new Set(S.lanc.filter(x=>x.devolucao_de).map(x=>x.devolucao_de).concat(S.lanc.filter(x=>x.devolvido_credito).map(x=>x.id)));
+// crédito disponível = adiantamentos recebidos − despesas dela já quitadas com crédito (exceto: a despesa em edição)
+const creditoDe = (nome, exceto) => { const n=String(nome||'').trim(); if(!n) return 0;
+  return S.lanc.filter(l=>ehAdiant(l) && l.pago && l.terceiro.trim()===n).reduce((a,l)=>a+Number(l.valor),0) - S.lanc.filter(l=>l.devolvido_credito && l.id!==exceto && deTerceiro(l) && l.terceiro.trim()===n).reduce((a,l)=>a+Number(l.valor),0); };
 const pillTerc = l => { if(!l.terceiro || l.escopo!=='pessoal') return '';
-  const st = l.tipo==='despesa' ? (devolucaoDe(l.id)?' · ✓ devolvido':' · a devolver') : l.devolucao_de ? ' · devolução' : '';
+  const st = l.tipo==='despesa' ? (l.devolvido_credito?' · ✓ pago com crédito':devolucaoDe(l.id)?' · ✓ devolvido':' · a devolver') : l.devolucao_de ? ' · devolução' : ' · crédito';
   return ` <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa de outra pessoa: não entra nas suas despesas">👤 ${esc(l.terceiro)}${st}</span>`; };
 // custa reembolsável e o reembolso dela: o escritório só adianta e recebe de volta; não é gasto nem ganho
 const reembPassagem = l => l.escopo==='escritorio' && ((l.tipo==='despesa' && l.reembolsavel) || (l.tipo==='receita' && !!l.reembolso_de));
 // caixinha "Incluir despesas de outras pessoas / custas reembolsáveis" (painel e relatórios; padrão: desmarcada, lembrada no aparelho)
-const ehDeTerc = l => deTerceiro(l) || reembPassagem(l) || (l.tipo==='receita' && !!l.devolucao_de);
+const ehDeTerc = l => deTerceiro(l) || reembPassagem(l) || (l.tipo==='receita' && (!!l.devolucao_de || (l.escopo==='pessoal' && !!l.terceiro)));
 const inclTerc = () => lsGet('fbb_incl_terc','0')==='1';
 window.setInclTerc = v => { lsSet('fbb_incl_terc', v?'1':'0'); render(); };
 const rotuloTerc = escs => escs.includes('pessoal')&&escs.includes('escritorio') ? 'Incluir despesas de outras pessoas e custas reembolsáveis' : escs.includes('escritorio') ? 'Incluir custas reembolsáveis' : 'Incluir despesas de outras pessoas';
 // registrar devolução sem abrir a despesa: por lançamento (ids) ou por pessoa (todas as que ela ainda deve)
 window.registrarDevolucao = (ids, pessoa) => {
-  const devSet=new Set(S.lanc.filter(x=>x.devolucao_de).map(x=>x.devolucao_de));
-  const L = (ids ? ids.map(id=>byId(S.lanc,id)) : S.lanc.filter(l=>deTerceiro(l) && l.terceiro.trim()===pessoa && l.data<=hoje())).filter(l=>l && deTerceiro(l) && !devSet.has(l.id)).sort((a,b)=>a.data.localeCompare(b.data));
+  const dv=idsDevolvidos();
+  const L = (ids ? ids.map(id=>byId(S.lanc,id)) : S.lanc.filter(l=>deTerceiro(l) && l.terceiro.trim()===pessoa && l.data<=hoje())).filter(l=>l && deTerceiro(l) && !dv.has(l.id)).sort((a,b)=>a.data.localeCompare(b.data));
   if(!L.length){ toast('Nada a devolver.'); return; }
-  const nome=L[0].terceiro.trim(), cs=S.contas.filter(c=>c.escopo==='pessoal'&&c.tipo!=='cartao'&&c.ativo), cSug=cs.find(c=>L.some(l=>l.conta_id===c.id))?.id||'';
+  const nome=L[0].terceiro.trim(), cred=Math.max(0,creditoDe(nome)), cs=S.contas.filter(c=>c.escopo==='pessoal'&&c.tipo!=='cartao'&&c.ativo), cSug=cs.find(c=>L.some(l=>l.conta_id===c.id))?.id||'';
   abrirModal(`<h3>Devolução · 👤 ${esc(nome)}</h3>
   ${L.length>1?'<p class="muted" style="margin-top:0">Marque o que foi devolvido.</p>':''}
   <div id="dvLista" style="max-height:260px;overflow:auto;margin-bottom:10px">${L.map(l=>`<label class="list-item" style="cursor:pointer"><input type="checkbox" value="${l.id}" data-v="${Number(l.valor)}" checked style="margin-right:8px"><span class="grow">${esc(l.descricao)}${l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:''}<br><span class="muted" style="font-size:12px">${fdata(l.data)}</span></span><b>${brl(l.valor)}</b></label>`).join('')}</div>
-  <div class="fgrid"><label class="f"><span>Entrou na conta</span><select id="dvConta"><option value="">—</option>${cs.map(c=>`<option value="${c.id}" ${c.id===cSug?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label>
+  <div class="fgrid"><label class="f s2"><span>Como devolveu</span><select id="dvModo"><option value="conta">Me passou o dinheiro agora</option><option value="credito" ${cred>0.004?'selected':'disabled'}>Usar o crédito que já me passou (${brl(cred)} disponível)</option></select></label></div>
+  <div class="fgrid ${cred>0.004?'hidden':''}" id="dvContaBox"><label class="f"><span>Entrou na conta</span><select id="dvConta"><option value="">—</option>${cs.map(c=>`<option value="${c.id}" ${c.id===cSug?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label>
   <label class="f"><span>Data</span><input id="dvData" type="date" min="2000-01-01" max="2100-12-31" value="${hoje()}"></label></div>
   <p style="margin:4px 0 0">Total devolvido: <b id="dvTot"></b></p>
-  <p class="muted" style="font-size:12px">O sistema lança a entrada nessa conta: corrige o saldo, mas não conta como receita sua. Devolução de valor diferente: abra a despesa e ajuste o valor lá.</p>
+  <p class="muted" style="font-size:12px" id="dvHint"></p>
   <div class="err" id="dvErr"></div>
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="dvOk">Registrar</button></div>`);
-  const sel=()=>[...document.querySelectorAll('#dvLista input:checked')];
-  const tot=()=>{ $('#dvTot').textContent=brl(sel().reduce((a,i)=>a+Number(i.dataset.v),0)); }; document.querySelectorAll('#dvLista input').forEach(i=>i.onchange=tot); tot();
-  $('#dvOk').onclick=async()=>{ const conta=$('#dvConta').value, data=$('#dvData').value, ss=sel();
+  const sel=()=>[...document.querySelectorAll('#dvLista input:checked')], total=()=>sel().reduce((a,i)=>a+Number(i.dataset.v),0);
+  const pinta=()=>{ const cr=$('#dvModo').value==='credito'; $('#dvContaBox').classList.toggle('hidden',cr); $('#dvTot').textContent=brl(total());
+    $('#dvHint').textContent = cr ? `Abate do crédito de ${nome}; nenhum dinheiro novo entra na conta. Sobra de crédito: ${brl(Math.max(0,cred-total()))}.` : 'O sistema lança a entrada nessa conta: corrige o saldo, mas não conta como receita sua. Devolução de valor diferente: abra a despesa e ajuste lá.'; };
+  document.querySelectorAll('#dvLista input').forEach(i=>i.onchange=pinta); $('#dvModo').onchange=pinta; pinta();
+  $('#dvOk').onclick=async()=>{ const cr=$('#dvModo').value==='credito', conta=$('#dvConta').value, data=$('#dvData').value, ss=sel();
     if(!ss.length){ $('#dvErr').textContent='Marque ao menos um lançamento.'; return; }
-    if(!conta){ $('#dvErr').textContent='Escolha em qual conta entrou o dinheiro.'; return; }
-    if(!dataValida(data)){ $('#dvErr').textContent='Data inválida.'; return; }
+    if(cr && total()>cred+0.004){ $('#dvErr').textContent=`Crédito insuficiente: ${nome} tem ${brl(cred)} disponível. Desmarque algum item.`; return; }
+    if(!cr && !conta){ $('#dvErr').textContent='Escolha em qual conta entrou o dinheiro.'; return; }
+    if(!cr && !dataValida(data)){ $('#dvErr').textContent='Data inválida.'; return; }
     $('#dvOk').disabled=true;
-    try{ for(const i of ss){ const d=byId(S.lanc,i.value); await sincDevolucao(d,{conta,data,valor:Number(d.valor)}); } }
+    try{ if(cr){ const idsC=ss.map(i=>i.value); await q(sb.from('lancamentos').update({devolvido_credito:true}).in('id',idsC)); idsC.forEach(id=>{ const d=byId(S.lanc,id); if(d) d.devolvido_credito=true; }); }
+      else for(const i of ss){ const d=byId(S.lanc,i.value); await sincDevolucao(d,{conta,data,valor:Number(d.valor)}); } }
     catch(e){ $('#dvOk').disabled=false; $('#dvErr').textContent='Não foi possível registrar: '+(e.message||e); return; }
     fecharModal(); toast(ss.length>1?ss.length+' devoluções registradas.':'Devolução registrada.'); render(); };
 };
@@ -119,13 +131,14 @@ function finBase(){
   const [ya,ma]=S.mes.split('-').map(Number), fimM=S.mes+'-'+String(new Date(ya,ma,0).getDate()).padStart(2,'0');
   const pendTodos=Ltodos.filter(l=>!l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), pend=pendTodos.filter(l=>(l.vencimento||l.data)<=fimM), venc=pendTodos.filter(l=>(l.vencimento||l.data)<hoje());
   // com a caixinha marcada, o que outras pessoas ainda te devem entra no "a receber"
-  const devSet=new Set(S.lanc.filter(x=>x.devolucao_de).map(x=>x.devolucao_de));
-  const aDevolver = inclTerc() ? lancE().filter(l=>deTerceiro(l) && !devSet.has(l.id) && l.data<=fimM) : [];
+  // por pessoa: o que ela deve menos o crédito que já te passou
+  let aDevolver=0; if(inclTerc()){ const dv=idsDevolvidos(), por={}; lancE().filter(l=>deTerceiro(l) && !dv.has(l.id) && l.data<=fimM).forEach(l=>{ const k=l.terceiro.trim(); por[k]=(por[k]||0)+Number(l.valor); });
+    aDevolver=Object.entries(por).reduce((a,[n,v])=>a+Math.max(0,v-Math.max(0,creditoDe(n))),0); }
   const contas=contasE().filter(c=>c.ativo && c.tipo!=='cartao');
   return {L,Ltodos,sum,doMes,rec,desp,pend,pendTodos,venc,contas,fimM,aDevolver};
 }
 WIDGETS.fin = {
-  saldo:{t:'Saldo em contas',tam:'kpi',f:()=>{ const {contas}=finBase(); const s=contas.reduce((a,c)=>a+saldoConta(c),0); const {pend,sum,aDevolver,fimM}=finBase(); const proj=s+sum(pend.filter(l=>l.tipo==='receita'))+sum(aDevolver)-sum(pend.filter(l=>l.tipo==='despesa'&&byId(S.contas,l.conta_id)?.tipo!=='cartao')); return kpiHtml('Saldo em contas',brl(s),'após receber e pagar o pendente até '+fdata(fimM).slice(0,5)+': '+brl(proj),s<0?'neg':''); }},
+  saldo:{t:'Saldo em contas',tam:'kpi',f:()=>{ const {contas}=finBase(); const s=contas.reduce((a,c)=>a+saldoConta(c),0); const {pend,sum,aDevolver,fimM}=finBase(); const proj=s+sum(pend.filter(l=>l.tipo==='receita'))+aDevolver-sum(pend.filter(l=>l.tipo==='despesa'&&byId(S.contas,l.conta_id)?.tipo!=='cartao')); return kpiHtml('Saldo em contas',brl(s),'após receber e pagar o pendente até '+fdata(fimM).slice(0,5)+': '+brl(proj),s<0?'neg':''); }},
   rec_mes:{t:'Receitas do mês',tam:'kpi',f:()=>{ const {rec,sum}=finBase(); return kpiHtml('Receitas do mês',brl(sum(rec)),brl(sum(rec.filter(l=>l.pago)))+' recebido'); }, ir:()=>{ relLimpar('lanc'); LF.tipo='receita'; S.view='lancamentos'; render(); }},
   desp_mes:{t:'Despesas do mês',tam:'kpi',f:()=>{ const {desp,sum}=finBase(); return kpiHtml('Despesas do mês',brl(sum(desp)),brl(sum(desp.filter(l=>l.pago)))+' pago'); }, ir:()=>{ relLimpar('lanc'); LF.tipo='despesa'; S.view='lancamentos'; render(); }},
   // resultado do mês: o que de fato entrou menos o que saiu; o previsto (incluindo o que ainda vai entrar/sair) fica embaixo
@@ -134,7 +147,7 @@ WIDGETS.fin = {
     const noMes=l=>l.pago && ym(l.data_pagamento||l.data)===S.mes, doMes=L.filter(l=>ym(l.data)===S.mes);
     const real=sum(L.filter(l=>l.tipo==='receita'&&noMes(l)))-sum(L.filter(l=>l.tipo==='despesa'&&noMes(l))), prev=sum(doMes.filter(l=>l.tipo==='receita'))-sum(doMes.filter(l=>l.tipo==='despesa'));
     return kpiHtml('Resultado do mês',brl(real),'realizado · previsto '+brl(prev)+' · '+(S.escopo==='escritorio'?'sem custas reembolsáveis':'sem despesas de terceiros'),real<0?'neg':'pos'); }},
-  a_receber:{t:'Total a receber',tam:'kpi',f:()=>{ const {pend,sum,aDevolver,fimM}=finBase(); const r=sum(pend.filter(l=>l.tipo==='receita')), d=sum(aDevolver);
+  a_receber:{t:'Total a receber',tam:'kpi',f:()=>{ const {pend,sum,aDevolver,fimM}=finBase(); const r=sum(pend.filter(l=>l.tipo==='receita')), d=aDevolver;
     return kpiHtml('Total a receber',brl(r+d),'vence até '+fdata(fimM).slice(0,5)+', com atrasados'+(d>0.004?' · '+brl(d)+' de outras pessoas':'')); }, ir:()=>{ relLimpar('pend'); pendAteMes(); PDF.tipo='receita'; S.view='pendentes'; render(); }},
   a_pagar:{t:'Total a pagar',tam:'kpi',f:()=>{ const {pend,sum,fimM}=finBase(); return kpiHtml('Total a pagar',brl(sum(pend.filter(l=>l.tipo==='despesa'))),'vence até '+fdata(fimM).slice(0,5)+', com atrasados'); }, ir:()=>{ relLimpar('pend'); pendAteMes(); PDF.tipo='despesa'; S.view='pendentes'; render(); }},
   vencidos:{t:'Vencidos',tam:'kpi',f:()=>{ const {venc,sum}=finBase(); return kpiHtml('Vencidos',venc.length,brl(sum(venc)),venc.length?'neg':''); }, ir:()=>{ relLimpar('pend'); PDF.sit='vencido'; S.view='pendentes'; render(); }},
@@ -155,10 +168,11 @@ WIDGETS.fin = {
       const mA=mesFatura(c,hoje()), mF=ym(addMeses(mA+'-01',-1)), fechada=vencFatura(c,mF)>=hoje()?tot(mF):0;
       const info=(fechada?`fechada ${brl(fechada)} vence ${fdata(vencFatura(c,mF)).slice(0,5)} · `:'')+`atual ${brl(tot(mA))} vence ${fdata(vencFatura(c,mA)).slice(0,5)}`;
       return `<div class="list-item" style="display:block"><div class="row"><span class="grow"><b>${esc(c.nome)}</b><br><span class="muted" style="font-size:12px">fatura ${info}</span></span><span>${linhaCartao(c)}</span></div>${L?`<div style="height:6px;background:#e6e8ec;border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${pct>85?'#c62828':'var(--accent)'};border-radius:4px"></div></div><div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(L)}</div>`:''}</div>`; }).join('')||'<div class="empty">Nenhum cartão cadastrado.</div>'}`; }, ir:()=>{ S.view='cartoes'; render(); }},
-  terceiros:{t:'Lista: despesas de outras pessoas',tam:'card',ok:()=>S.escopo==='pessoal',f:()=>{ const por={}, devSet=new Set(S.lanc.filter(x=>x.devolucao_de).map(x=>x.devolucao_de));
-    lancE().filter(l=>deTerceiro(l)).forEach(l=>{ const k=l.terceiro.trim(), p=por[k]||(por[k]={mes:0,deve:0}); if(ym(l.data)===S.mes) p.mes+=Number(l.valor); if(!devSet.has(l.id) && l.data<=hoje()) p.deve+=Number(l.valor); });
-    const ps=Object.entries(por).filter(([,v])=>v.mes||v.deve).sort((a,b)=>b[1].deve-a[1].deve||b[1].mes-a[1].mes);
-    return `<h3>Despesas de outras pessoas</h3>${ps.map(([n,v])=>`<div class="list-item"><span class="grow">👤 ${esc(n)}<br><span class="muted" style="font-size:12px">neste mês ${brl(v.mes)}</span></span>${v.deve?`<span style="text-align:right"><b class="neg">${brl(v.deve)}</b><br><span class="muted" style="font-size:12px">a devolver</span></span><button class="btn sm" style="margin-left:8px" onclick="registrarDevolucao(null,${jsArg(n)})">↩ Devolveu</button>`:'<span class="pill ok">em dia</span>'}</div>`).join('')||'<div class="empty">Nenhuma neste mês.</div>'}`; }},
+  terceiros:{t:'Lista: despesas de outras pessoas',tam:'card',ok:()=>S.escopo==='pessoal',f:()=>{ const por={}, dv=idsDevolvidos(), P=k=>por[k]||(por[k]={mes:0,deve:0});
+    lancE().filter(l=>deTerceiro(l)).forEach(l=>{ const p=P(l.terceiro.trim()); if(ym(l.data)===S.mes) p.mes+=Number(l.valor); if(!dv.has(l.id) && l.data<=hoje()) p.deve+=Number(l.valor); });
+    lancE().filter(ehAdiant).forEach(l=>P(l.terceiro.trim()));
+    const ps=Object.entries(por).map(([n,v])=>[n,{...v,cred:Math.max(0,creditoDe(n))}]).filter(([,v])=>v.mes||v.deve||v.cred>0.004).sort((a,b)=>b[1].deve-a[1].deve||b[1].mes-a[1].mes);
+    return `<h3>Despesas de outras pessoas</h3>${ps.map(([n,v])=>`<div class="list-item"><span class="grow">👤 ${esc(n)}<br><span class="muted" style="font-size:12px">neste mês ${brl(v.mes)}${v.cred>0.004?` · <span style="color:#1a7f37">crédito ${brl(v.cred)}</span>`:''}</span></span>${v.deve?`<span style="text-align:right"><b class="neg">${brl(v.deve)}</b><br><span class="muted" style="font-size:12px">a devolver</span></span><button class="btn sm" style="margin-left:8px" onclick="registrarDevolucao(null,${jsArg(n)})">↩ Devolveu</button>`:'<span class="pill ok">em dia</span>'}</div>`).join('')||'<div class="empty">Nenhuma neste mês.</div>'}`; }},
   atraso_cli:{t:'Lista: clientes em atraso',tam:'card',ok:()=>S.escopo==='escritorio',f:()=>{ const {venc}=finBase(); const por={}; venc.filter(l=>l.tipo==='receita' && l.natureza_honorario!=='sucumbencia').forEach(l=>{ const k=l.cliente_id||'—'; por[k]=(por[k]||0)+Number(l.valor); });
     return `<h3>Clientes em atraso</h3>${Object.entries(por).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([id,v])=>`<div class="list-item"><span class="grow">${esc(id==='—'?'Sem cliente':nomeCli(id))}</span><b class="neg">${brl(v)}</b></div>`).join('')||'<div class="empty">Ninguém em atraso.</div>'}`; }},
 };
@@ -311,7 +325,7 @@ function tabelaLanc(L){
     <td>${esc(nomeContaA(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeContaA(l.conta_destino_id)):''}</td>
     <td>${fdata(l.vencimento)}</td><td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transferência':st.t}</span></td>
     <td class="num ${l.tipo==='receita'?'pos':''}">${sinal}${brl(l.valor)}${difTxt(l)}</td>
-    <td class="num no-print">${btnBoleto(l)} ${!l.pago&&!ehCompraCartao(l)?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}${deTerceiro(l)&&!devolucaoDe(l.id)?`<button class="btn sm" onclick="registrarDevolucao(['${l.id}'])" title="${esc(l.terceiro)} te devolveu este valor">↩ Devolveu</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`; }).join('')}
+    <td class="num no-print">${btnBoleto(l)} ${!l.pago&&!ehCompraCartao(l)?`<button class="btn sm" onclick="baixar('${l.id}')">Baixar</button> `:''}${deTerceiro(l)&&!foiDevolvida(l)?`<button class="btn sm" onclick="registrarDevolucao(['${l.id}'])" title="${esc(l.terceiro)} te devolveu este valor">↩ Devolveu</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`; }).join('')}
   </tbody></table>`;
 }
 
@@ -406,7 +420,7 @@ VIEWS.cartoes = () => {
     const pago = S.lanc.filter(l=>l.tipo==='transferencia' && l.conta_destino_id===c.id && meses.some(m=>l.obs===('fatura:'+m))).reduce((s,l)=>s+Number(l.valor),0);
     const usado = -saldoConta(c);
     const venc = vencFatura(c,mIni);
-    const linha = (l,cinza) => `<tr${cinza?' style="color:#8a8f98"':''}>${multi?`<td>${nomeFat(l._fat)}</td>`:''}<td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}${l.escopo==='escritorio'&&S.escopo==='pessoal'?' <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa do escritório paga com este cartão">🏢 Escritório</span>':''}${pillTerc(l)}${l.tipo==='receita'?' <span class="pill ok" style="font-size:11px;padding:1px 7px">estorno</span>':''}${l.favorecido_id?`<br><span class="muted" style="font-size:12px">${esc(nomeFav(l.favorecido_id))}</span>`:''}</td><td>${esc(nomeCat(l.categoria_id))}</td><td class="num">${brl(vl(l))}</td><td class="num">${deTerceiro(l)&&!devolucaoDe(l.id)?`<button class="btn sm" onclick="registrarDevolucao(['${l.id}'])">↩ Devolveu</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;
+    const linha = (l,cinza) => `<tr${cinza?' style="color:#8a8f98"':''}>${multi?`<td>${nomeFat(l._fat)}</td>`:''}<td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}${l.escopo==='escritorio'&&S.escopo==='pessoal'?' <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa do escritório paga com este cartão">🏢 Escritório</span>':''}${pillTerc(l)}${l.tipo==='receita'?' <span class="pill ok" style="font-size:11px;padding:1px 7px">estorno</span>':''}${l.favorecido_id?`<br><span class="muted" style="font-size:12px">${esc(nomeFav(l.favorecido_id))}</span>`:''}</td><td>${esc(nomeCat(l.categoria_id))}</td><td class="num">${brl(vl(l))}</td><td class="num">${deTerceiro(l)&&!foiDevolvida(l)?`<button class="btn sm" onclick="registrarDevolucao(['${l.id}'])">↩ Devolveu</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;
     const nc = multi?4:3;
     return `<div class="card" style="margin-bottom:14px">
       <div class="row" style="margin-bottom:10px"><h3 class="grow" style="margin:0">${esc(c.nome)}</h3>
