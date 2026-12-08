@@ -415,7 +415,7 @@ VIEWS.favorecidos = () => {
     S.lanc.filter(l=>deTerceiro(l)||ehAdiant(l)).forEach(l=>{ const k=normNome(l.terceiro), o=OP[k]||(OP[k]={nomes:{},deve:0,cred:0}); o.nomes[l.terceiro.trim()]=(o.nomes[l.terceiro.trim()]||0)+1;
       if(deTerceiro(l) && !dv.has(l.id) && l.data<=hoje()) o.deve+=Number(l.valor); });
     Object.values(OP).forEach(o=>{ o.cred=Math.max(0,creditoDe(Object.keys(o.nomes)[0])); o.nome=Object.entries(o.nomes).sort((a,b)=>b[1]-a[1])[0][0]; }); }
-  const etq = {pago:'<span class="pill neu" style="font-size:11px;padding:1px 7px">Pago a</span>', recebo:'<span class="pill ok" style="font-size:11px;padding:1px 7px">Recebo de</span>', ambos:'<span class="pill neu" style="font-size:11px;padding:1px 7px">Pago e recebo</span>', outra:'<span class="pill" style="font-size:11px;padding:1px 7px;background:#efe7ff;color:#5b3cc4">👤 Outra pessoa</span>'};
+  const etq = {pago:'<span class="pill neu" style="font-size:11px;padding:1px 7px">Despesa</span>', recebo:'<span class="pill ok" style="font-size:11px;padding:1px 7px">Receita</span>', ambos:'<span class="pill neu" style="font-size:11px;padding:1px 7px">Misto</span>', outra:'<span class="pill" style="font-size:11px;padding:1px 7px;background:#efe7ff;color:#5b3cc4">👤 Outra pessoa</span>'};
   const situacaoOP = o => !o ? '' : `${o.deve>0.004?`<b class="neg">deve ${brl(o.deve)}</b>`:''}${o.deve>0.004&&o.cred>0.004?'<br>':''}${o.cred>0.004?`<b style="color:#1a7f37">crédito ${brl(o.cred)}</b>`:''}${o.deve<=0.004&&o.cred<=0.004?'<span class="pill ok">em dia</span>':''}${o.deve>0.004?`<br><button class="btn sm" style="margin-top:4px" onclick="registrarDevolucao(null,${jsArg(o.nome)})">↩ Devolveu</button>`:''}`;
   const linhas = () => {
     const usados=new Set();
@@ -425,11 +425,11 @@ VIEWS.favorecidos = () => {
     return rows;
   };
   const seg = (v,t) => `<button class="${FAVF===v?'on':''}" onclick="FAVF='${v}';VIEWS.favorecidos()">${t}</button>`;
-  $('#view').innerHTML = `<div class="filters"><div class="seg">${seg('todos','Todos')}${seg('pago','Pago a')}${seg('recebo','Recebo de')}${pes?seg('outra','Outras pessoas'):''}</div><input id="fvBusca" placeholder="Buscar..." style="min-width:240px"><span class="grow"></span><button class="btn pri" onclick="formFav()">+ Novo favorecido</button></div>
+  $('#view').innerHTML = `<div class="filters"><div class="seg">${seg('todos','Todos')}${seg('pago','Despesa')}${seg('recebo','Receita')}${seg('ambos','Misto')}${pes?seg('outra','Outras pessoas'):''}</div><input id="fvBusca" placeholder="Buscar..." style="min-width:240px"><span class="grow"></span><button class="btn pri" onclick="formFav()">+ Novo favorecido</button></div>
   <div class="card" style="padding:0"><div class="tbl-wrap"><table><thead><tr><th>Nome</th><th>Contato</th><th>Chave Pix</th><th class="num">Pago a ele</th><th class="num">Recebido dele</th><th class="num">Em aberto</th>${pes?'<th class="num">Outras pessoas</th>':''}<th></th></tr></thead><tbody id="fvBody"></tbody></table></div></div>
   ${pes?'<p class="muted" style="font-size:12px;margin-top:8px">"Outras pessoas": quem é responsável por despesas que não são suas ou te passou dinheiro para pagar contas dele. A ligação com o cadastro é pelo nome.</p>':''}`;
   const pintar=()=>{ const b=normNome($('#fvBusca').value);
-    const R=linhas().filter(x=>normNome(x.f?x.f.nome:x.nome).includes(b)).filter(x=>FAVF==='todos' || (FAVF==='outra'?x.tags.includes('outra'):x.tags.includes(FAVF)||x.tags.includes('ambos')))
+    const R=linhas().filter(x=>normNome(x.f?x.f.nome:x.nome).includes(b)).filter(x=>FAVF==='todos' || (FAVF==='outra'||FAVF==='ambos'?x.tags.includes(FAVF):x.tags.includes(FAVF)||x.tags.includes('ambos')))
       .sort((a,c)=>FAVF==='outra'?((c.o?.deve||0)-(a.o?.deve||0)):normNome(a.f?a.f.nome:a.nome).localeCompare(normNome(c.f?c.f.nome:c.nome)));
     $('#fvBody').innerHTML = R.map(({f,L,tags,o,nome})=>{ const et=tags.map(t=>etq[t]).join(' ');
       if(!f) return `<tr><td><b>${esc(nome)}</b> ${et}<br><span class="muted">não cadastrado</span></td><td></td><td></td><td></td><td></td><td></td><td class="num">${situacaoOP(o)}</td><td class="num"><button class="btn sm" onclick="relLimpar('rel');FILTROS.rel.terc=[${jsArg(nome)}];FILTROS.rel.preset='tudo';S.view='relatorios';render()">Extrato</button> <button class="btn sm" onclick="cadastrarFavNome(${jsArg(nome)})">Cadastrar</button></td></tr>`;
