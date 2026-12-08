@@ -425,16 +425,20 @@ VIEWS.favorecidos = () => {
     return rows;
   };
   const seg = (v,t) => `<button class="${FAVF===v?'on':''}" onclick="FAVF='${v}';VIEWS.favorecidos()">${t}</button>`;
-  $('#view').innerHTML = `<div class="filters"><div class="seg">${seg('todos','Todos')}${seg('pago','Despesa')}${seg('recebo','Receita')}${seg('ambos','Misto')}${pes?seg('outra','Outras pessoas'):''}</div><input id="fvBusca" placeholder="Buscar..." style="min-width:240px"><span class="grow"></span><button class="btn pri" onclick="formFav()">+ Novo favorecido</button></div>
+  $('#view').innerHTML = `<div class="filters"><div class="seg">${seg('todos','Todos')}${seg('pago','Despesa')}${seg('recebo','Receita')}${seg('ambos','Misto')}${pes?seg('outra','Outras pessoas'):''}</div><input id="fvBusca" placeholder="Buscar nome, documento ou descrição dos lançamentos..." style="min-width:320px"><span class="grow"></span><button class="btn pri" onclick="formFav()">+ Novo favorecido</button></div>
   <div class="card" style="padding:0"><div class="tbl-wrap"><table><thead><tr><th>Nome</th><th>Contato</th><th>Chave Pix</th><th class="num">Pago a ele</th><th class="num">Recebido dele</th><th class="num">Em aberto</th>${pes?'<th class="num">Outras pessoas</th>':''}<th></th></tr></thead><tbody id="fvBody"></tbody></table></div></div>
   ${pes?'<p class="muted" style="font-size:12px;margin-top:8px">"Outras pessoas": quem é responsável por despesas que não são suas ou te passou dinheiro para pagar contas dele. A ligação com o cadastro é pelo nome.</p>':''}`;
+  // busca: nome, CPF/CNPJ, telefone, Pix, observações e também a descrição dos lançamentos ligados a ele
+  const descDe = L => L.map(l=>l.descricao+' '+textoPuro(l.obs)), dosTerc = nome => S.lanc.filter(l=>l.terceiro && normNome(l.terceiro)===normNome(nome));
+  const textoBusca = x => x.f ? [x.f.nome,x.f.documento,x.f.telefone,x.f.chave_pix,textoPuro(x.f.obs),...descDe(x.L),...(x.o?descDe(dosTerc(x.f.nome)):[])].join(' ')
+    : [x.nome,...descDe(dosTerc(x.nome))].join(' ');
   const pintar=()=>{ const b=normNome($('#fvBusca').value);
-    const R=linhas().filter(x=>normNome(x.f?x.f.nome:x.nome).includes(b)).filter(x=>FAVF==='todos' || (FAVF==='outra'||FAVF==='ambos'?x.tags.includes(FAVF):x.tags.includes(FAVF)||x.tags.includes('ambos')))
+    const R=linhas().filter(x=>!b || normNome(textoBusca(x)).includes(b)).filter(x=>FAVF==='todos' || (FAVF==='outra'||FAVF==='ambos'?x.tags.includes(FAVF):x.tags.includes(FAVF)||x.tags.includes('ambos')))
       .sort((a,c)=>FAVF==='outra'?((c.o?.deve||0)-(a.o?.deve||0)):normNome(a.f?a.f.nome:a.nome).localeCompare(normNome(c.f?c.f.nome:c.nome)));
     $('#fvBody').innerHTML = R.map(({f,L,tags,o,nome})=>{ const et=tags.map(t=>etq[t]).join(' ');
       if(!f) return `<tr><td><b>${esc(nome)}</b> ${et}<br><span class="muted">não cadastrado</span></td><td></td><td></td><td></td><td></td><td></td><td class="num">${situacaoOP(o)}</td><td class="num"><button class="btn sm" onclick="relLimpar('rel');FILTROS.rel.terc=[${jsArg(nome)}];FILTROS.rel.preset='tudo';S.view='relatorios';render()">Extrato</button> <button class="btn sm" onclick="cadastrarFavNome(${jsArg(nome)})">Cadastrar</button></td></tr>`;
       return `<tr><td><b>${esc(f.nome)}</b> ${et}${f.documento?`<br><span class="muted">${esc(f.documento)}</span>`:''}</td><td>${esc(f.telefone||'')}</td><td>${esc(f.chave_pix||'')}</td><td class="num">${brl(sum(L.filter(l=>l.tipo==='despesa'&&l.pago)))}</td><td class="num">${brl(sum(L.filter(l=>l.tipo==='receita'&&l.pago)))}</td><td class="num">${brl(sum(L.filter(l=>!l.pago&&l.tipo!=='transferencia')))}</td>${pes?`<td class="num">${situacaoOP(o)}</td>`:''}<td class="num">${o?`<button class="btn sm" onclick="relLimpar('rel');FILTROS.rel.terc=Object.keys(${esc(JSON.stringify(o.nomes))});FILTROS.rel.preset='tudo';S.view='relatorios';render()" title="Despesas, devoluções e créditos desta pessoa">Extrato</button> `:''}<button class="btn sm" onclick="relLimpar('lanc');LF.favs=['${f.id}'];LF.preset='tudo';S.view='lancamentos';render()">Lançamentos</button> <button class="btn sm" onclick="formFav('${f.id}')">Editar</button></td></tr>`; }).join('')
-      || `<tr><td colspan="${pes?8:7}" class="empty">${FAVF==='todos'?'Nenhum favorecido. Eles também são cadastrados automaticamente ao digitar um nome novo no lançamento.':'Ninguém nesta etiqueta.'}</td></tr>`; };
+      || `<tr><td colspan="${pes?8:7}" class="empty">${b?'Nada encontrado com essa busca.':FAVF==='todos'?'Nenhum favorecido. Eles também são cadastrados automaticamente ao digitar um nome novo no lançamento.':'Ninguém nesta etiqueta.'}</td></tr>`; };
   $('#fvBusca').oninput=pintar; pintar();
 };
 window.formFav = id => {
@@ -511,7 +515,7 @@ function relDados(RF=FILTROS.rel){
   if(RF.vmax!=='') L=L.filter(l=>Number(l.valor)<=Number(RF.vmax));
   { const pc=arrF(RF.parc); if(pc.length===1) L=L.filter(l=>pc[0]==='sim' ? l.total_parcelas>1 : !(l.total_parcelas>1)); }
   if(arrF(RF.nf).includes('pend')) L=L.filter(nfPendente);
-  if(RF.busca){ const b=RF.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+textoPuro(l.obs)+' '+nomeFav(l.favorecido_id)+' '+nomeCli(l.cliente_id)+' '+(byId(S.processos,l.processo_id)?.numero||'')).toLowerCase().includes(b)); }
+  if(RF.busca){ const b=normNome(RF.busca); L=L.filter(l=>normNome(l.descricao+' '+textoPuro(l.obs)+' '+nomeFav(l.favorecido_id)+' '+nomeCli(l.cliente_id)+' '+(byId(S.processos,l.processo_id)?.numero||'')+' '+(l.categoria_id?nomeCat(l.categoria_id):'')+' '+nomeConta(l.conta_id)+' '+(l.terceiro||'')+' '+(l.numero_contrato||'')+' '+(l.nf_numero||'')+' '+brl(l.valor)).includes(b)); }
   const o = RF.ordem;
   L.sort((a,b)=> o==='valor' ? Number(b.valor)-Number(a.valor) : o==='desc' ? a.descricao.localeCompare(b.descricao) : o==='data_desc' ? (ref(b)||'').localeCompare(ref(a)||'') : (ref(a)||'').localeCompare(ref(b)||''));
   return {L, ref, de, ate, escs};
@@ -600,7 +604,7 @@ function painelFiltros(ctx){
       ${(()=>{ const ns=[...new Set(S.lanc.filter(l=>escs.includes('pessoal')&&(deTerceiro(l)||ehAdiant(l))).map(l=>l.terceiro.trim()))].sort(); return ns.length?multiSel('terc','Responsável (outras pessoas)',ns.map(n=>[n,n]),ctx):''; })()}
       ${multiSel('parc','Parcelamento',[['sim','Parcelados'],['nao','À vista']],ctx)}
       ${temEsc?multiSel('nf','Nota fiscal',[['pend','Só NF pendente']],ctx):''}
-      <input data-fid="busca-${ctx}" placeholder="Buscar descrição, favorecido, nº do processo..." value="${esc(RF.busca)}" oninput="FILTROS['${ctx}'].busca=this.value;relAtualizar('${ctx}')" style="min-width:240px">
+      <input data-fid="busca-${ctx}" placeholder="Buscar descrição, favorecido, categoria, valor, nº do processo..." value="${esc(RF.busca)}" oninput="FILTROS['${ctx}'].busca=this.value;relAtualizar('${ctx}')" style="min-width:240px">
       ${pend?'':`<label class="chk" style="margin:0"><input type="checkbox" ${RF.transf?'checked':''} onchange="relSet('transf',this.checked,'${ctx}')"> Incluir transferências</label>`}
       ${ctx==='rel'?`<label class="chk" style="margin:0"><input type="checkbox" ${inclTerc()?'checked':''} onchange="setInclTerc(this.checked)"> ${rotuloTerc(escs)}</label>`:''}
     </div>
