@@ -134,11 +134,14 @@ window.formLanc = (id, pre={}) => {
     const pintaCredCli = () => { const w=$('#wCredCli'); if(!w) return; const desp=tipo==='despesa';
       const cli=$('#lCli').value, cr=creditoCli(cli, ed?.id), on=desp && $('#lReemb').checked && !!cli;
       w.classList.toggle('hidden',!on); if(!on) return;
+      // lançamento novo de cliente com crédito: já vem marcado (desmarque se ele for pagar à parte); some se o valor passar do saldo
+      { const k=$('#lCredCli'); if(!ed && k.dataset.mexeu!=='1'){ const v0=Number($('#lValor').value)||0; k.checked = cr>0.004 && v0<=cr+0.004; } }
       const v=Number($('#lValor').value)||0, falta=$('#lCredCli').checked && v>cr+0.004;
       const semCred = cr<=0.004 && !$('#lCredCli').checked; $('#lCredCli').disabled=semCred;
       if(semCred){ const nA=S.lanc.filter(l=>l.cliente_id===cli && ehAdiantCustas(l)), nAb=nA.filter(l=>!l.pago).length;
         $('#lCredCliTxt').innerHTML = `${esc(nomeCliPuro(cli))} não tem saldo de adiantamento. ` + (nAb ? `Há ${nAb} adiantamento(s) lançado(s) ainda <b>não marcado(s) como recebido(s)</b>.` : nA.length ? 'O que ele deixou já foi usado.' : 'Para ter saldo, lance o dinheiro que o cliente deixou como <b>receita</b> do escritório, com este cliente, na categoria <b>"Adiantamento de custas (cliente)"</b>, marcada como recebida.'); return; }
       $('#lCredCliTxt').innerHTML = `Saldo do adiantamento de ${esc(nomeCliPuro(cli))}: <b>${brl(Math.max(0,cr))}</b>`+($('#lCredCli').checked?' · a custa fica quitada com esse saldo, sem lançar reembolso a receber':'')+(falta?' <span class="neg">· saldo menor que o valor da custa</span>':''); };
+    $('#lCredCli')?.addEventListener('change',()=>{ $('#lCredCli').dataset.mexeu='1'; });
     ['#lCli','#lReemb','#lCredCli','#lValor'].forEach(s=>$(s)?.addEventListener(s==='#lValor'?'input':'change',pintaCredCli));
     $('#lTipoSeg').addEventListener('click',()=>setTimeout(pintaCredCli)); pintaCredCli();
     if(pre.natureza_honorario) setTimeout(()=>$('#lNat').onchange());
