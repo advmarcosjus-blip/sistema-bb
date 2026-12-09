@@ -391,7 +391,13 @@ async function semearCategorias(){
     if(S.categorias.some(c=>c.escopo===e)) continue;
     for(const tipo of ['receita','despesa']) CAT_PADRAO[e][tipo].forEach(nome=>novos.push({escopo:e,tipo,nome}));
   }
-  if(novos.length){ const d=await q(sb.from('categorias').insert(novos).select()); S.categorias=S.categorias.concat(d); }
+  // categorias do adiantamento de custas por cliente (criadas uma vez, se faltarem)
+  if(S.categorias.some(c=>c.escopo==='escritorio')){
+    const tem=(tipo,re)=>S.categorias.some(c=>c.escopo==='escritorio'&&c.tipo===tipo&&re.test(normNome(c.nome).replace(/[^a-z]/g,'')));
+    if(!tem('receita',/adiantamento.*cust|cust.*adiantamento/)) novos.push({escopo:'escritorio',tipo:'receita',nome:'Adiantamento de custas (cliente)'});
+    if(!tem('despesa',/devolu.*adiantamento/)) novos.push({escopo:'escritorio',tipo:'despesa',nome:'Devolução de adiantamento de custas'});
+  }
+  if(novos.length){ try{ const d=await q(sb.from('categorias').insert(novos).select()); S.categorias=S.categorias.concat(d); }catch(e){ console.warn('categorias',e); } }
 }
 
 /* filtros por escopo */

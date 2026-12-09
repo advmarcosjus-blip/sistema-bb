@@ -85,8 +85,16 @@ const creditoDe = (nome, exceto) => { const n=normNome(nome); if(!n) return 0;
 const pillTerc = l => { if(!l.terceiro || l.escopo!=='pessoal') return '';
   const st = l.tipo==='despesa' ? (l.devolvido_credito?' · ✓ pago com crédito':devolucaoDe(l.id)?' · ✓ devolvido':' · a devolver') : l.devolucao_de ? ' · devolução' : ' · crédito';
   return ` <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa de outra pessoa: não entra nas suas despesas">👤 ${esc(l.terceiro)}${st}</span>`; };
+// adiantamento de custas: dinheiro que o cliente deixa com o escritório para pagar custas dele (vira crédito do cliente).
+// Reconhecido pela categoria: receita "Adiantamento de custas (cliente)"; a sobra devolvida é a despesa "Devolução de adiantamento de custas".
+const nomeCatN = l => normNome(byId(S.categorias,l.categoria_id)?.nome).replace(/[^a-z]/g,'');
+const ehAdiantCustas = l => l.escopo==='escritorio' && l.tipo==='receita' && !l.reembolso_de && /adiantamento/.test(nomeCatN(l)) && /cust/.test(nomeCatN(l));
+const ehDevAdiant = l => l.escopo==='escritorio' && l.tipo==='despesa' && /adiantamento/.test(nomeCatN(l)) && /devolu/.test(nomeCatN(l));
+// crédito do cliente = adiantamentos recebidos − custas pagas com esse crédito − sobras devolvidas (exceto: a custa em edição)
+window.creditoCli = (cliId, exceto) => { if(!cliId) return 0; const s=a=>a.reduce((t,l)=>t+Number(l.valor),0), d=S.lanc.filter(l=>l.cliente_id===cliId);
+  return s(d.filter(l=>ehAdiantCustas(l) && l.pago)) - s(d.filter(l=>l.tipo==='despesa' && l.reembolsavel && l.devolvido_credito && l.id!==exceto)) - s(d.filter(l=>ehDevAdiant(l) && l.pago)); };
 // custa reembolsável e o reembolso dela: o escritório só adianta e recebe de volta; não é gasto nem ganho
-const reembPassagem = l => l.escopo==='escritorio' && ((l.tipo==='despesa' && l.reembolsavel) || (l.tipo==='receita' && !!l.reembolso_de));
+const reembPassagem = l => l.escopo==='escritorio' && ((l.tipo==='despesa' && l.reembolsavel) || (l.tipo==='receita' && !!l.reembolso_de) || ehAdiantCustas(l) || ehDevAdiant(l));
 // caixinha "Incluir despesas de outras pessoas / custas reembolsáveis" (painel e relatórios; padrão: desmarcada, lembrada no aparelho)
 const ehDeTerc = l => deTerceiro(l) || reembPassagem(l) || (l.tipo==='receita' && (!!l.devolucao_de || (l.escopo==='pessoal' && !!l.terceiro)));
 const inclTerc = () => lsGet('fbb_incl_terc','0')==='1';

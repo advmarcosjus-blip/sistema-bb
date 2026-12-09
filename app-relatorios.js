@@ -267,6 +267,7 @@ VIEWS.custas = () => {
   const abertas=B.filter(l=>!l.reembolsado), noPer=L.filter(l=>l.reembolsado);
   const porCli={}; L.forEach(l=>{ const k=l.cliente_id||'—'; (porCli[k]=porCli[k]||[]).push(l); });
   const grupos=Object.entries(porCli).sort((a,b)=>sum(b[1])-sum(a[1]));
+  const cliCred=[...new Set(lancE().filter(ehAdiantCustas).map(l=>l.cliente_id).filter(Boolean))].map(id=>[id,creditoCli(id)]).filter(x=>Math.abs(x[1])>0.004);
   const perTxt = CUF.preset==='tudo' ? 'todo o período' : `${fdata(CUF.de)} a ${fdata(CUF.ate)}`;
   const seg = (v,t) => `<button class="${CUF.sit===v?'on':''}" onclick="relSet('sit','${v}','custas')">${t}</button>`;
   const filtros = caixaFiltros('custas', `<div class="card no-print" style="margin-bottom:14px">
@@ -293,11 +294,12 @@ VIEWS.custas = () => {
   <div class="grid g3" style="margin-bottom:14px">
     <div class="card kpi"><div class="lbl">A reembolsar pelos clientes</div><div class="val">${brl(sum(abertas))}</div><div class="sub">${abertas.length} lançamento(s) · desde o início</div></div>
     <div class="card kpi"><div class="lbl">Nesta lista</div><div class="val">${brl(sum(L))}</div><div class="sub">${L.length} lançamento(s) · ${perTxt}</div></div>
+    ${cliCred.length?`<div class="card kpi" title="${esc(cliCred.map(([id,v])=>nomeCliPuro(id)+': '+brl(v)).join('\n'))}"><div class="lbl">Adiantamentos de clientes (saldo)</div><div class="val">${brl(cliCred.reduce((a,x)=>a+x[1],0))}</div><div class="sub">${cliCred.map(([id,v])=>esc(nomeCliPuro(id))+' '+brl(v)).slice(0,3).join(' · ')}${cliCred.length>3?' · …':''}</div></div>`:''}
     ${CUF.sit!=='abertas'?`<div class="card kpi"><div class="lbl">Já reembolsadas na lista</div><div class="val pos">${brl(sum(noPer))}</div><div class="sub">${noPer.length} lançamento(s)</div></div>`:''}
   </div>
   ${grupos.map(([id,arr])=>{ const ab=arr.filter(l=>!l.reembolsado);
-    return `<div class="card" style="margin-bottom:14px"><div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0">${esc(id==='—'?'Sem cliente':nomeCli(id))} · ${brl(sum(arr))}</h3>${ab.length?`<button class="btn sm pri no-print" onclick="reembolsar(null,null,'${ab.map(l=>l.id).join(',')}')">Registrar reembolso${ab.length>1?` das ${ab.length} (${brl(sum(ab))})`:''}</button>`:''}</div>
-    <table><tbody>${arr.map(l=>{ const p=byId(S.processos,l.processo_id); return `<tr><td>${fdata(l.data)}</td><td>${esc(l.descricao)}${p?.numero?`<br><span class="muted">${esc(p.numero)}</span>`:''}</td><td class="num">${brl(l.valor)}</td><td class="num no-print" style="white-space:nowrap">${l.reembolsado?'<span class="pill ok">Reembolsada</span>':`<button class="btn sm" onclick="reembolsar(null,'${l.id}')">Reembolsado</button>`} <button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`; }).join('')}</tbody></table></div>`; }).join('') || `<div class="card empty">${CUF.sit==='abertas'&&!nFiltrosDe(CUF,CUF_PADRAO,['preset','vmin','vmax','busca'],['clis','procs'])?'Nenhuma custa pendente de reembolso.':'Nada encontrado com esses filtros.'}</div>`}`;
+    return `<div class="card" style="margin-bottom:14px"><div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0">${esc(id==='—'?'Sem cliente':nomeCli(id))} · ${brl(sum(arr))}${id!=='—'&&Math.abs(creditoCli(id))>0.004?` <span class="pill neu" style="font-size:12px;vertical-align:middle">adiantamento: ${brl(creditoCli(id))}</span>`:''}</h3>${ab.length?`<button class="btn sm pri no-print" onclick="reembolsar(null,null,'${ab.map(l=>l.id).join(',')}')">Registrar reembolso${ab.length>1?` das ${ab.length} (${brl(sum(ab))})`:''}</button>`:''}</div>
+    <table><tbody>${arr.map(l=>{ const p=byId(S.processos,l.processo_id); return `<tr><td>${fdata(l.data)}</td><td>${esc(l.descricao)}${p?.numero?`<br><span class="muted">${esc(p.numero)}</span>`:''}</td><td class="num">${brl(l.valor)}</td><td class="num no-print" style="white-space:nowrap">${l.reembolsado?(l.devolvido_credito?'<span class="pill ok">Paga com adiantamento</span>':'<span class="pill ok">Reembolsada</span>'):`<button class="btn sm" onclick="reembolsar(null,'${l.id}')">Reembolsado</button>`} <button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`; }).join('')}</tbody></table></div>`; }).join('') || `<div class="card empty">${CUF.sit==='abertas'&&!nFiltrosDe(CUF,CUF_PADRAO,['preset','vmin','vmax','busca'],['clis','procs'])?'Nenhuma custa pendente de reembolso.':'Nada encontrado com esses filtros.'}</div>`}`;
 };
 window.exportarCustas = () => {
   const L=custasLista(), wb=XLSX.utils.book_new();
@@ -310,13 +312,25 @@ window.reembolsar = (cliId, lancId, ids) => {
   const total = alvo.reduce((s,l)=>s+Number(l.valor),0);
   const contas = contasE().filter(c=>c.tipo!=='cartao'&&c.ativo);
   const catR = catsE('receita').find(c=>/reembolso/i.test(c.nome));
+  const cli1 = alvo.every(l=>l.cliente_id && l.cliente_id===alvo[0].cliente_id) ? alvo[0].cliente_id : null, cr = cli1 ? creditoCli(cli1) : 0;
   abrirModal(`<h3>Registrar reembolso · ${brl(total)}</h3>
-  <p class="muted">Será lançada uma receita de reembolso e as custas serão marcadas como reembolsadas.</p>
-  <div class="fgrid"><label class="f"><span>Conta que recebeu</span><select id="rbConta">${contas.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select></label>
+  ${cr>0.004?`<div class="fgrid"><label class="f s2"><span>Como o cliente pagou</span><select id="rbModo"><option value="conta">Pagou agora (entrou na conta)</option><option value="credito" ${cr>=total-0.004?'selected':''}>Descontar do adiantamento de custas (saldo ${brl(cr)})</option></select></label></div>`:''}
+  <p class="muted" id="rbTxt">Será lançada uma receita de reembolso e as custas serão marcadas como reembolsadas.</p>
+  <div class="fgrid" id="rbContaW"><label class="f"><span>Conta que recebeu</span><select id="rbConta">${contas.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select></label>
   <label class="f"><span>Data</span><input type="date" id="rbData" value="${hoje()}"></label></div>
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="rbOk">Confirmar</button></div>`);
+  const pintaRb = () => { const cr2=$('#rbModo')?.value==='credito'; $('#rbContaW').classList.toggle('hidden',cr2);
+    $('#rbTxt').innerHTML = cr2 ? (total>cr+0.004 ? `<span class="neg">O saldo do adiantamento (${brl(cr)}) é menor que ${brl(total)}. Registre as custas uma a uma ou lance o adiantamento que falta.</span>` : `As custas ficam quitadas com o adiantamento do cliente. Não entra dinheiro de novo na conta; sobra de saldo: ${brl(cr-total)}.`) : 'Será lançada uma receita de reembolso e as custas serão marcadas como reembolsadas.'; };
+  if($('#rbModo')){ $('#rbModo').onchange=pintaRb; pintaRb(); }
   $('#rbOk').onclick = async () => {
     const d=$('#rbData').value, cli=alvo[0].cliente_id;
+    if($('#rbModo')?.value==='credito'){
+      if(total>creditoCli(cli1)+0.004){ toast('Saldo do adiantamento insuficiente.'); return; }
+      const ids=alvo.map(l=>l.id), vinc=S.lanc.filter(x=>x.reembolso_de && ids.includes(x.reembolso_de) && !x.pago).map(x=>x.id);
+      await q(sb.from('lancamentos').update({reembolsado:true,devolvido_credito:true}).in('id',ids)); alvo.forEach(l=>{ l.reembolsado=true; l.devolvido_credito=true; });
+      if(vinc.length){ await q(sb.from('lancamentos').delete().in('id',vinc)); S.lanc=S.lanc.filter(x=>!vinc.includes(x.id)); }
+      fecharModal(); toast('Custas quitadas com o adiantamento do cliente.'); render(); return;
+    }
     const vinc=S.lanc.filter(x=>x.reembolso_de && alvo.some(a=>a.id===x.reembolso_de) && !x.pago);
     if(vinc.length){ const u={pago:true,data_pagamento:d,conta_id:$('#rbConta').value||null}; await q(sb.from('lancamentos').update(u).in('id',vinc.map(x=>x.id))); vinc.forEach(x=>Object.assign(x,u)); }
     const semRec=alvo.filter(a=>!S.lanc.some(x=>x.reembolso_de===a.id)); const totalNovo=semRec.reduce((s,l)=>s+Number(l.valor),0);

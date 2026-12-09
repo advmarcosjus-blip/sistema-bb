@@ -50,6 +50,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f" id="wNat"><span>Honorário</span><select id="lNat"><option value="">Não é honorário</option>${Object.entries(NAT).map(([k,v])=>`<option value="${k}" ${l.natureza_honorario===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <div class="s4 muted hidden" id="lSucHint" style="font-size:12.5px;margin:-4px 0 10px;color:#9a6700"></div>
     <label class="chk" id="wReemb" style="align-self:end"><input type="checkbox" id="lReemb" ${l.reembolsavel?'checked':''}> Custa reembolsável pelo cliente</label>
+    <div class="s4 hidden" id="wCredCli" style="margin:-4px 0 10px;padding:8px 12px;border-radius:7px;background:#f4f7fc"><label class="chk" style="margin:0"><input type="checkbox" id="lCredCli" ${l.devolvido_credito?'checked':''}> Descontar do adiantamento de custas do cliente</label><small class="muted" id="lCredCliTxt" style="display:block;margin-top:3px;font-size:12px"></small></div>
     <label class="f" id="wCtr"><span>Nº do contrato</span><input id="lCtr" list="lCtrL" autocomplete="off" value="${esc(l.numero_contrato||'')}" placeholder="Digite ou escolha o contrato"><datalist id="lCtrL">${opcoesContrato(l.cliente_id, l.processo_id)}</datalist></label>
     <label class="f" id="wDecl"><span>Declarado (tributável)?</span><select id="lDecl"><option value="nao" ${!l.declarado?'selected':''}>Não</option><option value="sim" ${l.declarado?'selected':''}>Sim</option></select></label>
     <label class="f" id="wNf"><span>Nota fiscal emitida?</span><select id="lNf"><option value="nao" ${!l.nf_emitida?'selected':''}>Não</option><option value="sim" ${l.nf_emitida?'selected':''}>Sim</option></select></label>
@@ -129,6 +130,14 @@ window.formLanc = (id, pre={}) => {
     $('#lProc').addEventListener('change',sucFav);
     $('#lNat').onchange=()=>{ const k=$('#lNat').value; sucFav(); if(!k) return; const alvo=catsE('receita').find(c=>c.nome.toLowerCase().includes(k==='exito'?'êxito':k==='sucumbencia'?'sucumbência':k==='consulta'?'consulta':'contratu')); if(alvo) $('#lCat').value=alvo.id; };
     if(pre.reembolsavel){ setTimeout(()=>{ const a=catsE('despesa').find(c=>/custas/i.test(c.nome)); if(a) $('#lCat').value=a.id; }); }
+    // custa reembolsável de cliente com adiantamento: opção de pagar com o crédito dele
+    const pintaCredCli = () => { const w=$('#wCredCli'); if(!w) return; const desp=tipo==='despesa';
+      const cli=$('#lCli').value, cr=creditoCli(cli, ed?.id), on=desp && $('#lReemb').checked && !!cli && (cr>0.004 || $('#lCredCli').checked);
+      w.classList.toggle('hidden',!on); if(!on) return;
+      const v=Number($('#lValor').value)||0, falta=$('#lCredCli').checked && v>cr+0.004;
+      $('#lCredCliTxt').innerHTML = `Saldo do adiantamento de ${esc(nomeCliPuro(cli))}: <b>${brl(Math.max(0,cr))}</b>`+($('#lCredCli').checked?' · a custa fica quitada com esse saldo, sem lançar reembolso a receber':'')+(falta?' <span class="neg">· saldo menor que o valor da custa</span>':''); };
+    ['#lCli','#lReemb','#lCredCli','#lValor'].forEach(s=>$(s)?.addEventListener(s==='#lValor'?'input':'change',pintaCredCli));
+    $('#lTipoSeg').addEventListener('click',()=>setTimeout(pintaCredCli)); pintaCredCli();
     if(pre.natureza_honorario) setTimeout(()=>$('#lNat').onchange());
     // nota emitida pelo sistema: baixar o DANFSe ou cancelar
     if(isEsc && l.id && l.tipo==='receita' && ehDono()) nfseDoLanc(l.id).then(e=>{ const w=$('#wNfSis'); if(!e||!w) return;
@@ -182,6 +191,10 @@ window.formLanc = (id, pre={}) => {
       favorecido_id:favId, obs:$('#lObs').value.trim()||null};
     if(terc || ed?.terceiro) base.terceiro = terc || null; // só envia o campo quando usado (não quebra antes da migração 43)
     if(devModo==='credito' || ed?.devolvido_credito) base.devolvido_credito = devModo==='credito';
+    if(isEsc){ const usa = tipo==='despesa' && base.reembolsavel && !!base.cliente_id && !$('#wCredCli').classList.contains('hidden') && $('#lCredCli').checked;
+      if(usa){ const cr=creditoCli(base.cliente_id, ed?.id); if(valor>cr+0.004){ $('#lErr2').textContent=`O saldo do adiantamento do cliente (${brl(Math.max(0,cr))}) é menor que o valor da custa. Desmarque "Descontar do adiantamento" ou lance o adiantamento antes.`; return; }
+        base.devolvido_credito=true; base.reembolsado=true; }
+      else if(ed?.devolvido_credito && ed.escopo==='escritorio'){ base.devolvido_credito=false; base.reembolsado=false; } }
     const modoTot = !!ed && $('#lModoEd')?.value==='total';
     if(modoTot){ const pg=S.lanc.filter(x=>x.grupo_id===ed.grupo_id&&x.pago).reduce((s,x)=>s+Number(x.valor),0); if(valor<=pg){ $('#lErr2').textContent=`O total precisa ser maior que o já pago nesta série (${brl(pg)}).`; return; } }
     const nNovo = ed && $('#lNEd') ? Math.max(1,Math.min(600,Math.round(Number($('#lNEd').value)||1))) : null;
@@ -302,7 +315,7 @@ async function sincDevolucao(d, dev){
 async function sincReembolso(d){
   if(!d || d.tipo!=='despesa') return;
   const ex=S.lanc.find(x=>x.reembolso_de===d.id);
-  const quer = d.reembolsavel && d.escopo==='escritorio';
+  const quer = d.reembolsavel && d.escopo==='escritorio' && !d.devolvido_credito; // paga com o adiantamento do cliente: nada a receber
   if(!quer){ if(ex && !ex.pago){ await q(sb.from('lancamentos').delete().eq('id',ex.id)); S.lanc=S.lanc.filter(x=>x.id!==ex.id); } return; }
   if(d.reembolsado) return;
   const catR=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/reembolso/i.test(c.nome));
