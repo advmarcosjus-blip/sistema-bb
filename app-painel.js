@@ -93,6 +93,9 @@ const ehDevAdiant = l => l.escopo==='escritorio' && l.tipo==='despesa' && /adian
 // crédito do cliente = adiantamentos recebidos − custas pagas com esse crédito − sobras devolvidas (exceto: a custa em edição)
 window.creditoCli = (cliId, exceto) => { if(!cliId) return 0; const s=a=>a.reduce((t,l)=>t+Number(l.valor),0), d=S.lanc.filter(l=>l.cliente_id===cliId);
   return s(d.filter(l=>ehAdiantCustas(l) && l.pago)) - s(d.filter(l=>l.tipo==='despesa' && l.reembolsavel && l.devolvido_credito && l.id!==exceto)) - s(d.filter(l=>ehDevAdiant(l) && l.pago)); };
+// soma dos cartões (só os que têm limite cadastrado entram em limite e disponível)
+const totCartoes = cs => { if(cs.length<2) return ''; const cl=cs.filter(c=>Number(c.limite)>0), lim=cl.reduce((a,c)=>a+Number(c.limite),0), us=cs.reduce((a,c)=>a+limiteUsado(c),0), usL=cl.reduce((a,c)=>a+limiteUsado(c),0), disp=lim-usL;
+  return `<div class="list-item" style="display:block;border-top:2px solid var(--line)"><div class="row"><span class="grow"><b>Total dos cartões</b>${cl.length<cs.length?`<br><span class="muted" style="font-size:12px">${cs.length-cl.length} cartão(ões) sem limite cadastrado fora do disponível</span>`:''}</span><span><span class="muted" style="font-size:12.5px">usado ${brl(us)}</span> · <b class="${disp<0?'neg':'pos'}">${brl(disp)} disponível</b></span></div>${lim?`<div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(lim)}</div>`:''}</div>`; };
 // resumo do adiantamento do cliente: recebido, usado em custas, devolvido e saldo
 window.resumoAdiant = cliId => { const s=a=>a.reduce((t,l)=>t+Number(l.valor),0), d=S.lanc.filter(l=>l.cliente_id===cliId);
   const rec=s(d.filter(l=>ehAdiantCustas(l)&&l.pago)), usado=s(d.filter(l=>l.tipo==='despesa'&&l.reembolsavel&&l.devolvido_credito)), dev=s(d.filter(l=>ehDevAdiant(l)&&l.pago));
@@ -181,7 +184,7 @@ WIDGETS.fin = {
       const tot=m=>Math.max(0,itensFatura(c,m).filter(l=>!l.pago).reduce((a,l)=>a+(l.tipo==='despesa'?1:-1)*Number(l.valor),0));
       const mA=mesFatura(c,hoje()), mF=ym(addMeses(mA+'-01',-1)), fechada=vencFatura(c,mF)>=hoje()?tot(mF):0;
       const info=(fechada?`fechada ${brl(fechada)} vence ${fdata(vencFatura(c,mF)).slice(0,5)} · `:'')+`atual ${brl(tot(mA))} vence ${fdata(vencFatura(c,mA)).slice(0,5)}`;
-      return `<div class="list-item" style="display:block"><div class="row"><span class="grow"><b>${esc(c.nome)}</b><br><span class="muted" style="font-size:12px">fatura ${info}</span></span><span>${linhaCartao(c)}</span></div>${L?`<div style="height:6px;background:#e6e8ec;border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${pct>85?'#c62828':'var(--accent)'};border-radius:4px"></div></div><div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(L)}</div>`:''}</div>`; }).join('')||'<div class="empty">Nenhum cartão cadastrado.</div>'}`; }, ir:()=>{ S.view='cartoes'; render(); }},
+      return `<div class="list-item" style="display:block"><div class="row"><span class="grow"><b>${esc(c.nome)}</b><br><span class="muted" style="font-size:12px">fatura ${info}</span></span><span>${linhaCartao(c)}</span></div>${L?`<div style="height:6px;background:#e6e8ec;border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${pct>85?'#c62828':'var(--accent)'};border-radius:4px"></div></div><div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(L)}</div>`:''}</div>`; }).join('')||'<div class="empty">Nenhum cartão cadastrado.</div>'}${totCartoes(cs)}`; }, ir:()=>{ S.view='cartoes'; render(); }},
   terceiros:{t:'Lista: despesas de outras pessoas',tam:'card',ok:()=>S.escopo==='pessoal',f:()=>{ const por={}, dv=idsDevolvidos(), P=nm=>{ const k=normNome(nm); return por[k]||(por[k]={nome:nm.trim(),mes:0,deve:0}); };
     lancE().filter(l=>deTerceiro(l)).forEach(l=>{ const p=P(l.terceiro); if(ym(l.data)===S.mes) p.mes+=Number(l.valor); if(!dv.has(l.id) && l.data<=hoje()) p.deve+=Number(l.valor); });
     lancE().filter(ehAdiant).forEach(l=>P(l.terceiro));
@@ -422,7 +425,11 @@ VIEWS.cartoes = () => {
   const filtrado = Object.keys(FTF0()).some(k=>!['per'].includes(k)&&FTF[k]!==FTF0()[k]);
   const meses=mesesFatura(), multi=meses.length>1, mIni=meses[0], mFim=meses[meses.length-1];
   const sg=l=>l.tipo==='receita'?-1:1, vl=l=>sg(l)*Number(l.valor);
-  $('#view').innerHTML = abas + avisoPrevistos() + filtrosFatura(cartoes) + cartoes.filter(c=>!FTF.cartao||c.id===FTF.cartao).map(c=>{
+  const resumoCart = (()=>{ if(FTF.cartao || cartoes.length<2) return ''; const cl=cartoes.filter(c=>Number(c.limite)>0), lim=cl.reduce((a,c)=>a+Number(c.limite),0), us=cartoes.reduce((a,c)=>a+limiteUsado(c),0), disp=lim-cl.reduce((a,c)=>a+limiteUsado(c),0);
+    return `<div class="grid g3" style="margin-bottom:14px"><div class="card kpi"><div class="lbl">Limite total dos cartões</div><div class="val">${brl(lim)}</div><div class="sub">${cl.length} cartão(ões)${cl.length<cartoes.length?` · ${cartoes.length-cl.length} sem limite cadastrado`:''}</div></div>
+      <div class="card kpi"><div class="lbl">Limite usado (hoje)</div><div class="val">${brl(us)}</div></div>
+      <div class="card kpi"><div class="lbl">Crédito disponível (hoje)</div><div class="val ${disp<0?'neg':'pos'}">${brl(disp)}</div><div class="sub">soma de todos os cartões</div></div></div>`; })();
+  $('#view').innerHTML = abas + avisoPrevistos() + filtrosFatura(cartoes) + resumoCart + cartoes.filter(c=>!FTF.cartao||c.id===FTF.cartao).map(c=>{
     const todos = S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && meses.includes(mesFatura(c,l.data))).map(l=>({...l,_fat:mesFatura(c,l.data)}))
       .sort((a,b)=>a._fat.localeCompare(b._fat)||a.data.localeCompare(b.data));
     const ehPv=l=>l.previsto&&!l.pago;
