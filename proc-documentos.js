@@ -494,4 +494,4 @@ window.excluirModelo = id => confirmar('Excluir este modelo? Os documentos já g
   const m=byId(S.modelos,id); await sb.storage.from('modelos').remove([m.arquivo]); await q(sb.from('modelos').delete().eq('id',id)); S.modelos=S.modelos.filter(x=>x.id!==id); render(); });
 
 /* ao trocar de área pelo menu, render() já cuida; se o app já iniciou antes deste arquivo carregar, recarrega */
-if(S.user){ carregarProc().then(()=>{ if(S.area==='proc') render(); }); }
+// (o iniciar() espera todos os arquivos carregarem antes de buscar os dados, então não precisa recarregar aqui)

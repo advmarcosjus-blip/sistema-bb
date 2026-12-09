@@ -208,6 +208,8 @@ sb.auth.onAuthStateChange((_ev, session) => {
 });
 
 async function iniciar(){
+  // espera todos os arquivos do sistema carregarem (o login pode chegar antes dos arquivos de processos)
+  if(document.readyState==='loading') await new Promise(r=>document.addEventListener('DOMContentLoaded', r, {once:true}));
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
   limparLogin();
   // zera a contagem de senhas erradas deste e-mail (vale também para quem entrou pelo link de nova senha)
@@ -219,7 +221,21 @@ async function iniciar(){
   const pre = lsGet(kPapel)==='dono' ? cargasDono() : null;
   // até as permissões chegarem, vale o papel da última vez (o menu não some se trocar de área nesse meio-tempo)
   if(pre) S.papel='dono';
-  const [rd, rm] = await tm('Permissões do usuário', Promise.all([sb.rpc('dono_id'), sb.rpc('vincular_membro')]));
+  // permissões: se a consulta falhar (sessão vencida ao atualizar a página, rede instável), renova a sessão e tenta de novo,
+  // em vez de concluir que o usuário não tem acesso
+  let rd, rm;
+  for(let t=0; t<4; t++){
+    [rd, rm] = await tm('Permissões do usuário', Promise.all([sb.rpc('dono_id'), sb.rpc('vincular_membro')]));
+    if(!rd.error && !rm.error) break;
+    console.warn('permissões', rd.error?.message||rm.error?.message);
+    try{ await sb.auth.refreshSession(); }catch(e){}
+    await new Promise(r=>setTimeout(r, 700*(t+1)));
+  }
+  if(rd.error || rm.error){
+    $('#nav').innerHTML=''; $('#title').textContent='Sem conexão';
+    $('#view').innerHTML='<div class="card"><h3>Não consegui verificar suas permissões</h3><p>Verifique a internet e tente de novo.</p><button class="btn pri" onclick="location.reload()">Tentar de novo</button></div>';
+    return;
+  }
   S.donoId = rd.data; S.membro = rm.data;
   S.papel = S.user.id===S.donoId ? 'dono' : (S.membro && S.membro.ativo ? 'membro' : 'sem'); lsSet(kPapel, S.papel);
   if(S.papel==='sem'){
