@@ -87,12 +87,16 @@ window.pagarFatura = (cartaoId, valor, mesFat) => {
   const c = byId(S.contas,cartaoId); mesFat = mesFat || S.mes;
   const origens = contasE().filter(x=>x.tipo!=='cartao'&&x.ativo);
   abrirModal(`<h3>Pagar fatura · ${esc(c.nome)}</h3>
-    <label class="f"><span>Pagar com a conta</span><select id="pfConta">${origens.map(o=>`<option value="${o.id}">${esc(o.nome)}</option>`).join('')}</select></label>
+    <label class="f"><span>De qual conta saiu o dinheiro para pagar esta fatura?</span><select id="pfConta"><option value="">Escolha a conta…</option>${origens.map(o=>`<option value="${o.id}">${esc(o.nome)}</option>`).join('')}</select></label>
     <div class="fgrid"><label class="f"><span>Valor</span><input id="pfValor" type="number" step="0.01" value="${valor.toFixed(2)}"></label>
     <label class="f"><span>Data do pagamento</span><input id="pfData" type="date" value="${hoje()}"></label></div>
+    <div class="err" id="pfErr" style="color:#c0392b;font-size:13px"></div>
     <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="pfOk">Confirmar pagamento</button></div>`);
+  setTimeout(()=>$('#pfConta')?.focus(), 50);
+  $('#pfConta').onchange = () => { $('#pfErr').textContent=''; $('#pfConta').style.borderColor=''; };
   $('#pfOk').onclick = async () => {
     if(!origens.length){ toast('Cadastre uma conta corrente antes.'); return; }
+    if(!$('#pfConta').value){ $('#pfErr').textContent='Escolha de qual conta saiu o dinheiro para pagar a fatura.'; $('#pfConta').style.borderColor='#c0392b'; $('#pfConta').focus(); return; }
     const d=$('#pfData').value;
     const row = {escopo:S.escopo,tipo:'transferencia',descricao:'Pagamento fatura '+c.nome,valor:Number($('#pfValor').value),data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:$('#pfConta').value,conta_destino_id:c.id,obs:'fatura:'+mesFat};
     const ins = await q(sb.from('lancamentos').insert(row).select()); S.lanc=ins.concat(S.lanc);
