@@ -14,7 +14,9 @@ const $ = s => document.querySelector(s);
 // texto como argumento de função dentro de onclick="..." (aspas e barras não quebram o código)
 const jsArg = s => esc(JSON.stringify(String(s ?? '')));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const brl = v => (Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+// modo discreto (botão de olho): esconde os valores na tela e a aba Passivos; lembrado neste aparelho
+const discreto = () => document.body.classList.contains('discreto');
+const brl = v => discreto() ? 'R$ •••••' : (Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const hoje = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 const fdata = s => s ? s.split('-').reverse().join('/') : '';
 const MESES = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
@@ -53,6 +55,7 @@ const NAV = [
   {id:'cartoes', t:'Cartões'},
   {id:'orcamento', t:'Orçamento'},
   {id:'metas', t:'Metas'},
+  {id:'passivos', t:'Passivos', only:'pessoal', disc:true},
   {sep:'Escritório', only:'escritorio'},
   {id:'honorarios', t:'Honorários', only:'escritorio'},
   {id:'custas', t:'Custas reembolsáveis', only:'escritorio'},
@@ -294,6 +297,8 @@ async function carregar(){
     tm('Lançamentos', carregarLanc())
   ]);
   Object.assign(S,{contas:c,categorias:cat,clientes:cl,processos:pr,socios:so,metas:me,favorecidos:fv,lanc:la});
+  // passivos (Pessoal): se a tabela ainda não existir (migração 46), o resto do sistema segue normal
+  { const r=await sb.from('passivos').select('*').order('created_at'); S.passivos=r.error?[]:r.data; S.passivosErro=!!r.error; }
   await tm('Lançamentos fixos (meses seguintes)', estenderRecorrentes());
 }
 /* despesa/receita fixa mensal sem prazo: mantém lançamentos gerados até 12 meses à frente */
@@ -476,17 +481,18 @@ function render(){
   if(S.papel==='membro') S.area='proc';
   const proc = S.area==='proc' && window.NAV_PROC;
   document.querySelector('.area-switch').classList.toggle('hidden', S.papel==='membro');
-  { const keep=['menu-on','side-off'].filter(c=>document.body.classList.contains(c)); document.body.className = 'esc-'+S.escopo + (proc?' area-proc':'') + (keep.length?' '+keep.join(' '):''); }
+  { const keep=['menu-on','side-off','discreto'].filter(c=>document.body.classList.contains(c)); document.body.className = 'esc-'+S.escopo + (proc?' area-proc':'') + (keep.length?' '+keep.join(' '):''); }
   document.querySelectorAll('.area-switch button').forEach(b=>b.classList.toggle('on', b.dataset.area===(proc?'proc':'fin')));
   document.querySelector('.escopo-switch').classList.toggle('hidden', !!proc);
   document.querySelectorAll('.escopo-switch button').forEach(b=>b.classList.toggle('on', b.dataset.esc===S.escopo));
   const navList = proc ? NAV_PROC.filter(n=>!n.perm || pode(...n.perm)) : NAV;
   if(!VIEWS[S.view] || (proc && !S.view.startsWith('p_')) || (!proc && S.view.startsWith('p_'))) S.view = proc ? 'p_painel' : 'painel';
+  if(discreto() && navList.find(n=>n.id===S.view)?.disc) S.view='painel';
   const item = navList.find(n=>n.id===S.view);
   if(item?.only && item.only!==S.escopo) S.view='painel';
   if(proc) S.viewProc=S.view; else S.viewFin=S.view;
   const ativo = proc && window.PROC_PAI ? (PROC_PAI[S.view]||S.view) : S.view;
-  $('#nav').innerHTML = navList.filter(n=>!n.only||n.only===S.escopo).map(n=> n.sep ? `<div class="sep">${n.sep}</div>` : `<a data-v="${n.id}" class="${n.id===ativo?'on':''}">${n.t}</a>`).join('');
+  $('#nav').innerHTML = navList.filter(n=>(!n.only||n.only===S.escopo) && !(n.disc && discreto())).map(n=> n.sep ? `<div class="sep">${n.sep}</div>` : `<a data-v="${n.id}" class="${n.id===ativo?'on':''}">${n.t}</a>`).join('');
   $('#title').textContent = (navList.find(n=>n.id===S.view)||{}).t || (window.tituloProc?tituloProc():'');
   $('#tagEsc').textContent = proc ? 'Processos' : (S.escopo==='pessoal'?'Pessoal':'Escritório');
   const [y,m] = S.mes.split('-').map(Number);
@@ -620,3 +626,8 @@ function syncRedesenhar(){
 }
 if(syncCanal) syncCanal.onmessage = e => { if(e.data?.de!==SYNC_ID) syncRecarregar(); };
 document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible' && Date.now()-syncUltima > 60000) syncRecarregar(); });
+
+/* modo discreto: botão de olho no topo */
+{ const b=$('#btnDisc'); if(b){ const pinta=()=>{ const on=discreto(); b.textContent=on?'🙈':'👁'; b.title=on?'Modo discreto ligado: clique para mostrar os valores':'Modo discreto: esconder valores (para quando alguém estiver vendo a tela)'; b.classList.toggle('pri',on); };
+  if(lsGet('fbb_discreto','0')==='1') document.body.classList.add('discreto'); pinta();
+  b.onclick=()=>{ document.body.classList.toggle('discreto'); lsSet('fbb_discreto',discreto()?'1':'0'); pinta(); if(S.user && S.papel && S.papel!=='sem') render(); }; } }
