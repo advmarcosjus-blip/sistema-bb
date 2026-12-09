@@ -560,3 +560,41 @@ function ativarRico(ta){
 }
 new MutationObserver(() => document.querySelectorAll('#modalBox textarea[data-rico]:not([data-rico-ok])').forEach(ativarRico))
   .observe(document.getElementById('modalBox'), {childList:true, subtree:true});
+
+/* ===== Sincronia entre abas =====
+   Ao salvar/excluir numa aba, as outras abas abertas (mesmo navegador) recarregam os dados e redesenham.
+   Ao voltar para uma aba parada há mais de 1 minuto, ela também recarrega (pega mudanças do celular ou de outra pessoa).
+   Nunca recarrega com um formulário aberto nem redesenha no meio de uma digitação: espera e tenta de novo. */
+const SYNC_ID = Math.random().toString(36).slice(2);
+const syncCanal = window.BroadcastChannel ? new BroadcastChannel('fbb-sync') : null;
+let syncSilencio = 0, syncUltima = Date.now(), syncAvisoT = null, syncPend = false, syncRodando = false;
+function syncAvisar(){ if(syncSilencio || !syncCanal) return; clearTimeout(syncAvisoT); syncAvisoT = setTimeout(()=>{ try{ syncCanal.postMessage({de:SYNC_ID}); }catch(e){} }, 400); }
+// toda gravação bem-sucedida (insert/update/delete/upsert/rpc) avisa as outras abas
+{ const fromOrig = sb.from.bind(sb);
+  sb.from = tab => { const b = fromOrig(tab);
+    ['insert','update','delete','upsert'].forEach(m=>{ const f=b[m]; if(typeof f!=='function') return;
+      b[m] = (...a) => { const r=f.apply(b,a), t0=r.then.bind(r); r.then=(ok,err)=>t0(res=>{ if(res && !res.error) syncAvisar(); return res; }).then(ok,err); return r; }; });
+    return b; };
+  const rpcOrig = sb.rpc.bind(sb), soLeitura = ['dono_id','vincular_membro'];
+  sb.rpc = (nome, ...a) => { const r=rpcOrig(nome, ...a); if(soLeitura.includes(nome)) return r; const t0=r.then.bind(r); r.then=(ok,err)=>t0(res=>{ if(res && !res.error) syncAvisar(); return res; }).then(ok,err); return r; }; }
+const syncOcupado = () => !$('#modal').classList.contains('hidden') || !!document.querySelector('details.ms[open]');
+const syncDigitando = () => { const a=document.activeElement; return !!(a && a.closest && a.closest('#view') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
+async function syncRecarregar(){
+  if(!S.user || !S.papel || S.papel==='sem' || $('#app').classList.contains('hidden')) return;
+  if(syncRodando){ syncPend=true; return; }
+  if(syncOcupado()){ syncPend=true; setTimeout(syncRecarregar, 1500); return; } // formulário aberto: não troca os dados por baixo dele
+  syncRodando=true; syncPend=false; syncSilencio++;
+  try{
+    const ps=[]; if(S.papel==='dono') ps.push(carregar(), carregarPrefs()); if(window.carregarProc) ps.push(carregarProc());
+    await Promise.all(ps); syncUltima=Date.now();
+  }catch(e){ /* sem conexão: tenta na próxima */ }
+  finally{ syncSilencio--; syncRodando=false; }
+  syncRedesenhar();
+  if(syncPend) setTimeout(syncRecarregar, 300);
+}
+function syncRedesenhar(){
+  if(syncOcupado() || syncDigitando()){ setTimeout(syncRedesenhar, 1500); return; }
+  const y=window.scrollY; render(); window.scrollTo(0,y);
+}
+if(syncCanal) syncCanal.onmessage = e => { if(e.data?.de!==SYNC_ID) syncRecarregar(); };
+document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible' && Date.now()-syncUltima > 60000) syncRecarregar(); });
