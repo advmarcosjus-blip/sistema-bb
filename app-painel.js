@@ -93,6 +93,10 @@ const ehDevAdiant = l => l.escopo==='escritorio' && l.tipo==='despesa' && /adian
 // crédito do cliente = adiantamentos recebidos − custas pagas com esse crédito − sobras devolvidas (exceto: a custa em edição)
 window.creditoCli = (cliId, exceto) => { if(!cliId) return 0; const s=a=>a.reduce((t,l)=>t+Number(l.valor),0), d=S.lanc.filter(l=>l.cliente_id===cliId);
   return s(d.filter(l=>ehAdiantCustas(l) && l.pago)) - s(d.filter(l=>l.tipo==='despesa' && l.reembolsavel && l.devolvido_credito && l.id!==exceto)) - s(d.filter(l=>ehDevAdiant(l) && l.pago)); };
+// resumo do adiantamento do cliente: recebido, usado em custas, devolvido e saldo
+window.resumoAdiant = cliId => { const s=a=>a.reduce((t,l)=>t+Number(l.valor),0), d=S.lanc.filter(l=>l.cliente_id===cliId);
+  const rec=s(d.filter(l=>ehAdiantCustas(l)&&l.pago)), usado=s(d.filter(l=>l.tipo==='despesa'&&l.reembolsavel&&l.devolvido_credito)), dev=s(d.filter(l=>ehDevAdiant(l)&&l.pago));
+  return {tem: d.some(ehAdiantCustas), rec, usado, dev, saldo: rec-usado-dev}; };
 // custa reembolsável e o reembolso dela: o escritório só adianta e recebe de volta; não é gasto nem ganho
 const reembPassagem = l => l.escopo==='escritorio' && ((l.tipo==='despesa' && l.reembolsavel) || (l.tipo==='receita' && !!l.reembolso_de) || ehAdiantCustas(l) || ehDevAdiant(l));
 // caixinha "Incluir despesas de outras pessoas / custas reembolsáveis" (painel e relatórios; padrão: desmarcada, lembrada no aparelho)
