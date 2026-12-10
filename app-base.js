@@ -81,16 +81,20 @@ const CAT_PADRAO = {
 /* ================= AUTH ================= */
 let modoCadastro = false;
 $('#lToggle').onclick = e => { e.preventDefault(); modoCadastro=!modoCadastro; $('#lBtn').textContent = modoCadastro?'Criar conta':'Entrar'; $('#lToggle').textContent = modoCadastro?'Já tenho conta':'Criar conta'; $('#lErr').textContent=''; };
+// época de Natal (1º de dezembro a 6 de janeiro): vídeo, cores e frases natalinas; depois volta sozinho ao normal
+const NATAL=(()=>{ const d=new Date(), m=d.getMonth(); return m===11 || (m===0 && d.getDate()<=6); })();
+if(NATAL){ $('#login')?.classList.add('natal'); const v=$('#lmVideo'); if(v) v.poster='fundo-natal.jpg'; }
 // vídeo de fundo: só em tela grande (no celular esse painel fica oculto) e sem movimento reduzido
 (function(){ const v=$('#lmVideo'); if(!v) return;
   if(matchMedia('(max-width:820px)').matches || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  v.src='fundo-login.mp4'; v.play().catch(()=>{});
+  v.src=NATAL?'fundo-natal.mp4':'fundo-login.mp4'; v.play().catch(()=>{});
   setInterval(()=>{ const oculto=$('#login').classList.contains('hidden'); if(oculto&&!v.paused) v.pause(); else if(!oculto&&v.paused) v.play().catch(()=>{}); },2000);
 })();
 // frases da tela de entrada, digitadas e apagadas em sequência
 (function(){
-  const F=['Excelência em serviços jurídicos.','Estratégia, técnica e compromisso.','Cada cliente, uma causa tratada com cuidado.','Advocacia com ética e resultado.'];
-  const el=$('#lmFrase'); if(!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const F=NATAL?['Barbosa & Biondi Advogados deseja a você um Feliz Natal.','Que o Natal renove a esperança, a paz e a união.','Obrigado pela confiança ao longo deste ano.','Boas festas e um próspero Ano Novo!']
+    :['Excelência em serviços jurídicos.','Estratégia, técnica e compromisso.','Cada cliente, uma causa tratada com cuidado.','Advocacia com ética e resultado.'];
+  const el=$('#lmFrase'); if(el) el.textContent=F[0]; if(!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   let i=0, n=F[0].length, apagando=false;
   const passo=()=>{
     if($('#login').classList.contains('hidden')) return setTimeout(passo,1500);

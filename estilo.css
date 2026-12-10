@@ -230,3 +230,10 @@ details.ms[open] summary{border-color:var(--accent)}
 .rico-editor:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
 .rico-editor.vazio:before{content:attr(data-ph);color:var(--ink3);pointer-events:none}
 .rico-editor ul,.rico-editor ol,.rico-txt ul,.rico-txt ol{margin:4px 0;padding-left:22px}
+/* tela de entrada na época de Natal */
+.login-marca .lm-festa{display:none}
+#login.natal .lm-festa{display:block;color:#e9c46a;letter-spacing:.32em;text-transform:uppercase;font-size:13px;font-weight:600;margin:0 0 14px;text-shadow:0 0 18px rgba(233,196,106,.45)}
+#login.natal .lm-veu{background:linear-gradient(90deg,rgba(6,16,34,.80) 0%,rgba(6,16,34,.50) 42%,rgba(6,16,34,.08) 72%,rgba(6,16,34,0) 100%)}
+#login.natal .login-marca .lm-video{object-position:100% center}
+#login.natal .login-marca .simb{display:none}
+#login.natal .login-marca h2.frase{text-shadow:0 2px 14px rgba(0,0,0,.45)}
