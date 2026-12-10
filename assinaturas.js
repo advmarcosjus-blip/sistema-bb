@@ -7,7 +7,10 @@
 const ASS_FN = SUPABASE_URL + '/functions/v1/assinatura';
 const ASS_ST = {pendente:['Aguardando','wait'], assinado:['Assinado','ok'], cancelado:['Cancelado','neu'], expirado:['Expirado','late']};
 const assStatus = a => a.status==='pendente' && new Date(a.expira_em) < new Date() ? 'expirado' : a.status;
-const assLink = a => location.origin + location.pathname.replace(/[^/]*$/, '') + 'assinar.html?t=' + a.token;
+// vários documentos no mesmo link: o link é o do primeiro documento do lote
+const assPrincipal = a => (a.lote && byId(S.assinaturas||[],a.lote)) || a;
+const assDoLote = a => a.lote ? (S.assinaturas||[]).filter(x=>x.lote===a.lote).sort((x,y)=>(x.ordem||0)-(y.ordem||0)) : [a];
+const assLink = a => location.origin + location.pathname.replace(/[^/]*$/, '') + 'assinar.html?t=' + assPrincipal(a).token;
 const ASSF = {status:'', busca:''};
 let PDFLIB = null;
 async function pdfLib(){ if(PDFLIB) return PDFLIB; await new Promise((ok,err)=>{ const s=document.createElement('script'); s.src='https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js'; s.onload=ok; s.onerror=()=>err(new Error('Não foi possível carregar o pdf-lib.')); document.head.appendChild(s); }); PDFLIB=window.PDFLib; return PDFLIB; }
@@ -24,7 +27,8 @@ const soDig = s => String(s||'').replace(/\D/g,'');
 
 window.carregarAssinaturas = async () => {
   if(!pode('documentos','gerar')) { S.assinaturas=[]; return; }
-  const r=await sb.from('assinaturas').select('id,created_at,cliente_id,processo_id,titulo,token,codigo,status,expira_em,signatario_nome,signatario_contato,assinado_em,arquivo_original,arquivo_assinado,hash_assinado,eventos,evidencias,exige_selfie,exige_doc,exige_codigo,signatario_email').order('created_at',{ascending:false});
+  let r=await sb.from('assinaturas').select('id,created_at,cliente_id,processo_id,titulo,token,codigo,status,expira_em,signatario_nome,signatario_contato,assinado_em,arquivo_original,arquivo_assinado,hash_assinado,eventos,evidencias,exige_selfie,exige_doc,exige_codigo,signatario_email,lote,ordem').order('created_at',{ascending:false});
+  if(r.error) r=await sb.from('assinaturas').select('id,created_at,cliente_id,processo_id,titulo,token,codigo,status,expira_em,signatario_nome,signatario_contato,assinado_em,arquivo_original,arquivo_assinado,hash_assinado,eventos,evidencias,exige_selfie,exige_doc,exige_codigo,signatario_email').order('created_at',{ascending:false});   // migração 49 ainda não rodada
   S.assinaturas = r.error ? [] : r.data;
 };
 
@@ -38,7 +42,7 @@ VIEWS.p_assinaturas = () => {
     <span class="grow"></span><button class="btn pri" onclick="novaAssinatura()">+ Enviar documento para assinatura</button></div>
   <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Enviado em</th><th>Documento</th><th>Signatário</th><th>Situação</th><th>Código</th><th></th></tr></thead><tbody>
   ${L.map(a=>{ const st=assStatus(a), [t,c]=ASS_ST[st]; const cli=byId(S.clientes,a.cliente_id);
-    return `<tr><td>${fdata(a.created_at.slice(0,10))}</td><td><b>${esc(a.titulo)}</b>${a.exige_selfie?' <span title="Exige selfie">🤳</span>':''}${a.exige_doc?' <span title="Exige foto do documento">🪪</span>':''}${a.exige_codigo?' <span title="Código por e-mail">✉️</span>':''}${cli?`<br><span class="muted" style="font-size:12.5px">${esc(nomeCliExib(cli))}</span>`:''}</td>
+    return `<tr><td>${fdata(a.created_at.slice(0,10))}</td><td><b>${esc(a.titulo)}</b>${a.exige_selfie?' <span title="Exige selfie">🤳</span>':''}${a.exige_doc?' <span title="Exige foto do documento">🪪</span>':''}${a.exige_codigo?' <span title="Código por e-mail">✉️</span>':''}${cli?`<br><span class="muted" style="font-size:12.5px">${esc(nomeCliExib(cli))}</span>`:''}${a.lote&&assDoLote(a).length>1?`<br><span class="muted" style="font-size:12px">📎 enviado no mesmo link com mais ${assDoLote(a).length-1} documento(s)</span>`:''}</td>
     <td>${esc(a.signatario_nome)}${a.signatario_contato?`<br><span class="muted" style="font-size:12.5px">${esc(a.signatario_contato)}</span>`:''}</td>
     <td><span class="pill ${c}">${t}</span>${a.assinado_em?`<br><span class="muted" style="font-size:12px">${new Date(a.assinado_em).toLocaleString('pt-BR')} · aberto ${(a.eventos||[]).filter(e=>e.e==='visualizou').length}x</span>`:st==='pendente'?`<br><span class="muted" style="font-size:12px">${(n=>n?`abriu ${n} ${n>1?'vezes':'vez'}`:'ainda não abriu')((a.eventos||[]).filter(e=>e.e==='visualizou').length)}</span>`:''}</td>
     <td style="font-family:monospace">${esc(a.codigo)}</td>
@@ -60,8 +64,10 @@ window.assEnviar = id => {
   const a=byId(S.assinaturas,id), link=assLink(a), cli=byId(S.clientes,a.cliente_id);
   const tel=soDig(a.signatario_contato||cli?.telefone||''); const fone=tel? (tel.length<=11?'55'+tel:tel) : '';
   const primeiro=(a.signatario_nome||'').split(' ')[0];
-  const msg=`Olá, ${primeiro}! Aqui é do escritório Barbosa e Biondi Advogados. Segue o link para você conferir e assinar eletronicamente o documento "${a.titulo}":\n\n${link}\n\nO link é pessoal e vale até ${new Date(a.expira_em).toLocaleDateString('pt-BR')}. Qualquer dúvida, estamos à disposição.`;
-  abrirModal(`<h3>Enviar link de assinatura</h3><p><b>${esc(a.titulo)}</b> · ${esc(a.signatario_nome)}</p>
+  const lote=assDoLote(a).filter(x=>assStatus(x)==='pendente'); const varios=lote.length>1;
+  const oque=varios?`os documentos abaixo:\n${lote.map(x=>'• '+x.titulo).join('\n')}`:`o documento "${a.titulo}":`;
+  const msg=`Olá, ${primeiro}! Aqui é do escritório Barbosa e Biondi Advogados. Segue o link para você conferir e assinar eletronicamente ${oque}\n\n${link}\n\nO link é pessoal e vale até ${new Date(a.expira_em).toLocaleDateString('pt-BR')}. Qualquer dúvida, estamos à disposição.`;
+  abrirModal(`<h3>Enviar link de assinatura</h3><p><b>${varios?lote.map(x=>esc(x.titulo)).join(' · '):esc(a.titulo)}</b> · ${esc(a.signatario_nome)}</p>${varios?`<p class="muted" style="font-size:12.5px">Um link só para os ${lote.length} documentos: o cliente assina uma vez e cada documento fica separado, com seu próprio registro de assinatura.</p>`:''}
     <label class="f"><span>Link exclusivo do signatário</span><input id="asLink" value="${esc(link)}" readonly onclick="this.select()"></label>
     <label class="f"><span>Mensagem</span><textarea id="asMsg" rows="6">${esc(msg)}</textarea></label>
     <div class="muted" style="font-size:12.5px;margin-bottom:8px">O link é pessoal: envie só para o próprio signatário (WhatsApp ou e-mail cadastrados).</div>
@@ -77,6 +83,7 @@ window.assDetalhes = id => {
     <p><span class="pill ${ASS_ST[st][1]}">${ASS_ST[st][0]}</span> · código <b style="font-family:monospace">${esc(a.codigo)}</b>${cli?` · ${esc(nomeCliExib(cli))}`:''}</p>
     <p class="muted" style="font-size:13px">Signatário: ${esc(a.signatario_nome)}${a.signatario_contato?' · '+esc(a.signatario_contato):''} · válido até ${new Date(a.expira_em).toLocaleDateString('pt-BR')}</p>
     ${a.exige_selfie||a.exige_doc||a.exige_codigo?`<p class="muted" style="font-size:12.5px">Exigido: ${[a.exige_selfie?'selfie':'',a.exige_doc?'foto do documento':'',a.exige_codigo?'código enviado a '+esc(a.signatario_email||''):''].filter(Boolean).join(' e ')}</p>`:''}
+    ${a.lote&&assDoLote(a).length>1?`<p class="muted" style="font-size:12.5px">Enviado no mesmo link com: ${assDoLote(a).filter(x=>x.id!==a.id).map(x=>esc(x.titulo)).join(', ')}</p>`:''}
     ${a.hash_assinado?`<p class="muted" style="font-size:12px;word-break:break-all">SHA-256 do assinado: ${esc(a.hash_assinado)}</p>`:''}
     ${Object.keys(a.evidencias?.fotos||{}).length?`<div id="asFotos" style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0">Carregando fotos...</div>`:''}
     <h4 style="margin:12px 0 6px">Histórico · link aberto ${(a.eventos||[]).filter(e=>e.e==='visualizou').length} vez(es)</h4>
@@ -97,19 +104,23 @@ window.assDetalhes = id => {
     if(!r.length){ fecharModal(); toast('Esta solicitação não está mais pendente. Nada foi cancelado.'); return; }
     Object.assign(a,r[0]); fecharModal(); toast('Solicitação cancelada.'); render(); }, 'Cancelar solicitação');
   if($('#asDel')) $('#asDel').onclick=()=>confirmar('Excluir a solicitação e os arquivos (original e assinado)? Isso não pode ser desfeito.', async()=>{
-    const arqs=[a.arquivo_original,a.arquivo_assinado,...Object.values(a.evidencias?.fotos||{})].filter(Boolean); if(arqs.length) await sb.storage.from('assinaturas').remove(arqs);
+    const usadas=new Set((S.assinaturas||[]).filter(x=>x.id!==a.id).flatMap(x=>Object.values(x.evidencias?.fotos||{})));   // fotos do mesmo link continuam com os outros documentos
+    const arqs=[a.arquivo_original,a.arquivo_assinado,...Object.values(a.evidencias?.fotos||{}).filter(f=>!usadas.has(f))].filter(Boolean); if(arqs.length) await sb.storage.from('assinaturas').remove(arqs);
     await q(sb.from('assinaturas').delete().eq('id',a.id)); S.assinaturas=S.assinaturas.filter(x=>x.id!==a.id); fecharModal(); toast('Excluída.'); render(); });
 };
 
-/* nova solicitação: PDF enviado do computador ou vindo de "Gerar documentos" */
+/* nova solicitação: PDF(s) enviados do computador ou vindos de "Gerar documentos".
+   Vários documentos = um link só; cada documento continua separado (PDF, código e registro próprios). */
 window.novaAssinatura = (pre={}) => {
+  let DOCS = pre.docs ? pre.docs.slice() : pre.blob ? [{titulo:pre.titulo||'', blob:pre.blob}] : [];
+  const doSistema = DOCS.length>0;
   const cliOpts=S.clientes.filter(c=>c.ativo!==false).slice().sort((a,b)=>a.nome.localeCompare(b.nome)).map(c=>`<option value="${c.id}" ${c.id===pre.cliente_id?'selected':''}>${esc(nomeCliExib(c))}</option>`).join('');
   abrirModal(`<h3>Enviar documento para assinatura</h3>
   <div class="fgrid">
     <label class="f s2"><span>Cliente</span><select id="naCli"><option value="">Escolha...</option>${cliOpts}</select></label>
     <label class="f s2"><span>Processo (opcional)</span><select id="naProc"></select></label>
-    <label class="f s2"><span>Título do documento</span><input id="naTit" value="${esc(pre.titulo||'')}" placeholder="Ex.: Procuração e contrato de honorários"></label>
-    ${pre.blob?`<div class="s2 muted" style="margin-bottom:10px">📄 PDF gerado pelo sistema (${Math.round(pre.blob.size/1024)} KB)</div>`:`<label class="f s2"><span>PDF(s) a assinar (se forem vários, viram um só documento)</span><input id="naArq" type="file" accept="application/pdf" multiple></label>`}
+    ${doSistema?'':`<label class="f s2"><span>PDF(s) a assinar (pode escolher vários: cada um vira um documento separado, todos no mesmo link)</span><input id="naArq" type="file" accept="application/pdf" multiple></label>`}
+    <div class="s2" id="naTits"></div>
     <label class="f"><span>Quem assina</span><input id="naNome"></label>
     <label class="f"><span>CPF de quem assina</span><input id="naCpf" placeholder="confere na hora de assinar"></label>
     <label class="f"><span>WhatsApp / e-mail</span><input id="naCont"></label>
@@ -121,9 +132,16 @@ window.novaAssinatura = (pre={}) => {
       <label class="chk" style="margin-bottom:0"><input type="checkbox" id="naCod" ${lsGet('fbb_ass_cod')!=='0'?'checked':''}> Código de confirmação enviado ao e-mail do signatário</label>
       <label class="f" id="wNaEmail" style="margin:8px 0 0;max-width:420px"><span>E-mail que recebe o código</span><input id="naEmail" type="email" placeholder="email@exemplo.com"></label></div>
   </div>
-  <div class="muted" style="font-size:12.5px">A assinatura entra acima do nome do cliente nos blocos de assinatura e o PDF final ganha carimbo em todas as páginas e uma página de registro com IP, data e hora, dispositivo e código de verificação.</div>
+  <div class="muted" style="font-size:12.5px">O que for marcado acima é obrigatório: o cliente não consegue assinar sem cumprir. A assinatura entra acima do nome do cliente nos blocos de assinatura e cada PDF assinado ganha carimbo em todas as páginas e uma página de registro com IP, data e hora, dispositivo, fotos de identificação e código de verificação.</div>
   <div class="err" id="naErr"></div>
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="naOk">Criar link de assinatura</button></div>`, {medio:true});
+  const pintaTits=()=>{ const el=$('#naTits');
+    if(!DOCS.length){ el.innerHTML=`<label class="f"><span>Título do documento</span><input id="naTit0" placeholder="Ex.: Procuração"></label>`; return; }
+    el.innerHTML=DOCS.map((d,i)=>`<label class="f" style="margin-bottom:6px"><span>${DOCS.length>1?`Documento ${i+1} de ${DOCS.length}`:'Título do documento'} <span class="muted">(${Math.max(1,Math.round(d.blob.size/1024))} KB)</span></span><input id="naTit${i}" value="${esc(d.titulo||'')}"></label>`).join('')
+      + (DOCS.length>1?`<div class="muted" style="font-size:12.5px;margin:-2px 0 10px">O cliente recebe um link só e assina uma vez; cada documento sai em PDF separado, com seu próprio registro de assinatura.</div>`:''); };
+  pintaTits();
+  if($('#naArq')) $('#naArq').onchange=()=>{ const ant=DOCS.map((d,i)=>$('#naTit'+i)?.value);
+    DOCS=[...$('#naArq').files].map((f,i)=>({titulo:ant[i]&&DOCS[i]?.arquivo===f.name?ant[i]:f.name.replace(/\.pdf$/i,''), blob:f, arquivo:f.name})); pintaTits(); };
   const preencher=()=>{ const c=byId(S.clientes,$('#naCli').value); const rep=c&&typeof precisaRep==='function'&&precisaRep(c)?byId(S.clientes,c.representante_id):null; const s=rep||c;
     $('#naNome').value=s?.nome||''; $('#naCpf').value=s?.documento||''; $('#naCont').value=s?.telefone||s?.email||''; $('#naNasc').value=''; $('#naEmail').value=s?.email||c?.email||'';
     $('#naProc').innerHTML='<option value="">—</option>'+S.processos.filter(p=>c&&p.cliente_id===c.id).map(p=>`<option value="${p.id}" ${p.id===pre.processo_id?'selected':''}>${esc(p.numero||p.acao||'')}</option>`).join(''); };
@@ -131,25 +149,38 @@ window.novaAssinatura = (pre={}) => {
   const visEmail=()=>$('#wNaEmail').style.display=$('#naCod').checked?'':'none'; $('#naCod').onchange=visEmail; visEmail();
   $('#naOk').onclick=async()=>{
     const err=m=>{ $('#naErr').textContent=m; };
-    const cli=byId(S.clientes,$('#naCli').value), tit=$('#naTit').value.trim(), nome=$('#naNome').value.trim();
-    if(!cli) return err('Escolha o cliente.'); if(!tit) return err('Dê um título ao documento.'); if(nome.split(/\s+/).length<2) return err('Informe o nome completo de quem assina.');
+    const cli=byId(S.clientes,$('#naCli').value), nome=$('#naNome').value.trim();
+    if(!cli) return err('Escolha o cliente.');
+    if(!DOCS.length) return err('Escolha o PDF.');
+    const tits=DOCS.map((d,i)=>($('#naTit'+i)?.value||'').trim());
+    if(tits.some(t=>!t)) return err(DOCS.length>1?'Dê um título a cada documento.':'Dê um título ao documento.');
+    if(nome.split(/\s+/).length<2) return err('Informe o nome completo de quem assina.');
     const cpf=soDig($('#naCpf').value); if(cpf && cpf.length!==11 && cpf.length!==14) return err('CPF inválido.');
     const exCod=$('#naCod').checked, email=$('#naEmail').value.trim().toLowerCase();
     if(exCod && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err('Informe o e-mail que vai receber o código (ou desmarque a opção do código).');
-    let blob=pre.blob; if(!blob){ const fs=[...($('#naArq').files||[])]; if(!fs.length) return err('Escolha o PDF.'); try{ blob=await juntarPdfs(fs); }catch(e){ return err('Não consegui ler o PDF: '+(e.message||e)); } }
-    const buf=await blob.arrayBuffer(); if(!/^%PDF/.test(new TextDecoder().decode(buf.slice(0,5)))) return err('O arquivo não é um PDF.');
-    const id=uuid(), path=`${S.donoId}/${id}/original.pdf`, hash=await sha256Hex(buf);
-    const up=await sb.storage.from('assinaturas').upload(path,blob,{contentType:'application/pdf'}); if(up.error) return err('Falha ao enviar o PDF: '+up.error.message);
-    const dias=Math.min(90,Math.max(1,Number($('#naDias').value)||15));
-    const row={id,cliente_id:cli.id,processo_id:$('#naProc').value||null,titulo:tit,token:tokenAleatorio(),codigo:codigoCurto(),arquivo_original:path,hash_original:hash,ancora:cli.nome,
-      signatario_nome:nome,signatario_cpf:cpf||null,signatario_nasc:$('#naNasc').value||null,signatario_contato:$('#naCont').value.trim()||null,expira_em:new Date(Date.now()+dias*864e5).toISOString(),
-      exige_selfie:$('#naSelfie').checked, exige_doc:$('#naDoc').checked, exige_codigo:exCod, signatario_email:exCod?email:null,
-      eventos:[{t:new Date().toISOString(),e:'criado',por:S.user.email}]};
+    const b=$('#naOk'); b.disabled=true; b.textContent='Enviando...';
+    const dias=Math.min(90,Math.max(1,Number($('#naDias').value)||15)), expira=new Date(Date.now()+dias*864e5).toISOString();
+    const rows=[], paths=[];
+    const desfaz=async m=>{ if(rows.length) await sb.from('assinaturas').delete().in('id',rows.map(r=>r.id)); if(paths.length) await sb.storage.from('assinaturas').remove(paths); b.disabled=false; b.textContent='Criar link de assinatura'; return err(m); };
+    try{
+      for(let i=0;i<DOCS.length;i++){
+        const buf=await DOCS[i].blob.arrayBuffer(); if(!/^%PDF/.test(new TextDecoder().decode(buf.slice(0,5)))) return desfaz(`"${tits[i]}" não é um PDF.`);
+        const id=uuid(), path=`${S.donoId}/${id}/original.pdf`, hash=await sha256Hex(buf);
+        const up=await sb.storage.from('assinaturas').upload(path,DOCS[i].blob,{contentType:'application/pdf'}); if(up.error) return desfaz('Falha ao enviar o PDF: '+up.error.message);
+        paths.push(path);
+        const row={id,cliente_id:cli.id,processo_id:$('#naProc').value||null,titulo:tits[i],token:tokenAleatorio(),codigo:codigoCurto(),arquivo_original:path,hash_original:hash,ancora:cli.nome,
+          signatario_nome:nome,signatario_cpf:cpf||null,signatario_nasc:$('#naNasc').value||null,signatario_contato:$('#naCont').value.trim()||null,expira_em:expira,
+          exige_selfie:$('#naSelfie').checked, exige_doc:$('#naDoc').checked, exige_codigo:exCod, signatario_email:exCod?email:null,
+          eventos:[{t:new Date().toISOString(),e:'criado',por:S.user.email}]};
+        if(DOCS.length>1){ row.lote=rows[0]?.id||id; row.ordem=i; }
+        const ins=await sb.from('assinaturas').insert(row).select('*');
+        if(ins.error) return desfaz(/lote|ordem/.test(ins.error.message)?'Para enviar vários documentos no mesmo link, rode antes a migração 49 no Supabase.':'Falha ao criar: '+ins.error.message);
+        rows.push(ins.data[0]);
+      }
+    }catch(e){ return desfaz('Não consegui ler o PDF: '+(e.message||e)); }
     lsSet('fbb_ass_selfie',$('#naSelfie').checked?'1':'0'); lsSet('fbb_ass_doc',$('#naDoc').checked?'1':'0'); lsSet('fbb_ass_cod',exCod?'1':'0');
-    const ins=await sb.from('assinaturas').insert(row).select('id,created_at,cliente_id,processo_id,titulo,token,codigo,status,expira_em,signatario_nome,signatario_contato,assinado_em,arquivo_original,arquivo_assinado,hash_assinado,eventos,evidencias,exige_selfie,exige_doc,exige_codigo,signatario_email');
-    if(ins.error){ await sb.storage.from('assinaturas').remove([path]); return err('Falha ao criar: '+ins.error.message); }
-    S.assinaturas=[ins.data[0]].concat(S.assinaturas||[]);
+    S.assinaturas=rows.slice().reverse().concat(S.assinaturas||[]);
     if(S.view==='p_assinaturas') render();
-    assEnviar(id);
+    assEnviar(rows[0].id);
   };
 };

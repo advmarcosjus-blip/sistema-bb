@@ -237,10 +237,10 @@ VIEWS.p_documentos = () => {
     }
     if(modoPdf==='assinar'){
       const b=$('#dAss'); b.disabled=true; b.textContent='Preparando PDF...';
-      try{ const pdfs=[]; for(const a of arquivos) pdfs.push(await converterPdf(token,a.blob)); const unico=await juntarPdfs(pdfs);
+      try{ // cada documento vai separado (PDF e registro de assinatura próprios), todos no mesmo link
+        const docs=[]; for(let i=0;i<arquivos.length;i++) docs.push({titulo:byId(S.modelos,ids[i])?.nome||arquivos[i].nome, blob:await converterPdf(token,arquivos[i].blob)});
         if(ctr){ await registrarContrato(byId(S.modelos,ctr), d); }
-        const nomes=ids.map(i=>byId(S.modelos,i)?.nome).filter(Boolean);
-        novaAssinatura({blob:unico, cliente_id:cli.id, processo_id:$('#dProc').value||null, titulo:nomes.join(' + ')});
+        novaAssinatura({docs, cliente_id:cli.id, processo_id:$('#dProc').value||null});
       }catch(e){ $('#dErr').textContent='Falha ao preparar o PDF: '+(e.message||e); }
       finally{ b.disabled=false; b.textContent='✍ Enviar para assinatura'; }
       return;
