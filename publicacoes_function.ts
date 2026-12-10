@@ -42,6 +42,11 @@ function extrairPrazo(texto: string) {
   if (!m) return null; const v = /^\d+$/.test(m[1]) ? +m[1] : NUM_EXT[m[1]]; return v && v <= 120 ? v : null;
 }
 // ===== FIM DA REGRA DE PRAZOS =====
+// alguns tribunais mandam o texto da publicação como página HTML: vira texto puro
+const semHtml = (t: string) => { t = String(t || ""); if (!/<(html|body|article|div|p|br|span|table|header)\b/i.test(t)) return t;
+  return t.replace(/<(head|style|script)\b[\s\S]*?<\/\1>/gi, " ").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|tr|li|h\d|article|header|section|table)>/gi, "\n").replace(/<[^>]+>/g, " ")
+    .replace(/&([a-zA-Z]+);/g, (m: string, n: string) => ({ aacute:"á", eacute:"é", iacute:"í", oacute:"ó", uacute:"ú", Aacute:"Á", Eacute:"É", Iacute:"Í", Oacute:"Ó", Uacute:"Ú", atilde:"ã", otilde:"õ", Atilde:"Ã", Otilde:"Õ", acirc:"â", ecirc:"ê", ocirc:"ô", Acirc:"Â", Ecirc:"Ê", Ocirc:"Ô", agrave:"à", Agrave:"À", ccedil:"ç", Ccedil:"Ç", uuml:"ü", ordm:"º", ordf:"ª", sect:"§", deg:"°", ndash:"–", mdash:"—", ldquo:"“", rdquo:"”", lsquo:"‘", rsquo:"’", hellip:"…", nbsp:" ", amp:"&", lt:"<", gt:">", quot:'"', apos:"'" } as Record<string, string>)[n] ?? m).replace(/&#(\d+);/g, (_m: string, n: string) => String.fromCharCode(+n))
+    .split("\n").map((l) => l.replace(/[ \t\r\f\v]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim(); };
 const dig = (v: string) => (v || "").split("|")[0].replace(/\D/g, "");
 const br = (s: string) => (s ? s.split("-").reverse().join("/") : "");
 
@@ -101,11 +106,11 @@ async function buscarDono(dono: string, op: { de?: string | null; ate?: string |
         const num = it.numeroprocessocommascara || it.numero_processo;
         const proc = procPorNum(num);
         const sig = !!proc?.segredo || /segredo de justi[çc]a|sigilos/i.test(it.texto || "");
-        const pz = sig ? null : extrairPrazo(it.texto);
+        const pz = sig ? null : extrairPrazo(semHtml(it.texto));
         const corr = ehCriminal([proc?.acao, proc?.vara, it.nomeClasse, it.nomeOrgao].join(" "));
         const fim = pz ? calcPrazo(it.data_disponibilizacao, pz, corr).fim : null;
         const cli = proc ? nomeCli(proc.cliente_id) : "";
-        const pub = { user_id: dono, djen_id: it.id, data_disp: it.data_disponibilizacao, tribunal: it.siglaTribunal, orgao: it.nomeOrgao, tipo_comunicacao: it.tipoComunicacao, tipo_documento: it.tipoDocumento, classe: it.nomeClasse, numero: num, processo_id: proc?.id || null, texto: it.texto, link: it.link, destinatarios: it.destinatarios || null, oab: o.rot, prazo_dias: pz, prazo_presumido: !pz, prazo_corridos: corr, status: "nova", data_fim: fim, origem: o.meu ? "minha" : "outro" };
+        const pub = { user_id: dono, djen_id: it.id, data_disp: it.data_disponibilizacao, tribunal: it.siglaTribunal, orgao: it.nomeOrgao, tipo_comunicacao: it.tipoComunicacao, tipo_documento: it.tipoDocumento, classe: it.nomeClasse, numero: num, processo_id: proc?.id || null, texto: semHtml(it.texto), link: it.link, destinatarios: it.destinatarios || null, oab: o.rot, prazo_dias: pz, prazo_presumido: !pz, prazo_corridos: corr, status: "nova", data_fim: fim, origem: o.meu ? "minha" : "outro" };
         if (promover.has(Number(it.id))) {
           const { origem: _o, ...upd } = pub as any; delete upd.user_id; delete upd.djen_id;
           const { error } = await admin.from("publicacoes").update({ ...upd, origem: "minha", status: "nova" }).eq("user_id", dono).eq("djen_id", it.id);
@@ -146,7 +151,7 @@ async function buscarDono(dono: string, op: { de?: string | null; ate?: string |
         const tipo = it.tipoDocumento || it.tipoComunicacao || "Comunicação";
         const edital = /edital/i.test((it.tipoComunicacao || "") + " " + (it.tipoDocumento || ""));
         const proc = c.proc || procPorNum(num);
-        lote.push({ user_id: dono, djen_id: it.id, data_disp: it.data_disponibilizacao, tribunal: it.siglaTribunal, orgao: it.nomeOrgao, tipo_comunicacao: it.tipoComunicacao, tipo_documento: it.tipoDocumento, classe: it.nomeClasse, numero: num, processo_id: proc?.id || null, texto: it.texto, link: it.link, destinatarios: it.destinatarios || null, oab: c.rot, prazo_dias: null, prazo_presumido: false, status: "nova", origem: "cliente", cliente_monitorado_id: c.id || null, sem_advogado: semAdv });
+        lote.push({ user_id: dono, djen_id: it.id, data_disp: it.data_disponibilizacao, tribunal: it.siglaTribunal, orgao: it.nomeOrgao, tipo_comunicacao: it.tipoComunicacao, tipo_documento: it.tipoDocumento, classe: it.nomeClasse, numero: num, processo_id: proc?.id || null, texto: semHtml(it.texto), link: it.link, destinatarios: it.destinatarios || null, oab: c.rot, prazo_dias: null, prazo_presumido: false, status: "nova", origem: "cliente", cliente_monitorado_id: c.id || null, sem_advogado: semAdv });
         msgs.push([Number(it.id), `${edital ? "EDITAL · " : ""}${semAdv ? "⚠ SEM ADVOGADO · " : ""}${c.nome || c.rot} · ${num} · ${it.siglaTribunal || ""} · ${tipo}`]);
       }
       const gravados = await gravarLote(lote, erros);

@@ -15,6 +15,11 @@ const isoBr = iso => iso ? iso.split('-').reverse().join('/') : '';
 // Anotação escrita ao tratar a publicação: vai no início da descrição do evento e do andamento,
 // antes dos dados automáticos da publicação (separados por MARCA_PUB, para reabrir e editar depois).
 const MARCA_PUB = '—— Dados da publicação ——';
+// texto da publicação: alguns tribunais mandam página HTML; mostra só o texto
+window.txtPub = x => x._txt ?? (x._txt = ((t) => { t = String(t || ""); if (!/<(html|body|article|div|p|br|span|table|header)\b/i.test(t)) return t;
+  return t.replace(/<(head|style|script)\b[\s\S]*?<\/\1>/gi, " ").replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|tr|li|h\d|article|header|section|table)>/gi, "\n").replace(/<[^>]+>/g, " ")
+    .replace(/&([a-zA-Z]+);/g, (m, n) => ({ aacute:"á", eacute:"é", iacute:"í", oacute:"ó", uacute:"ú", Aacute:"Á", Eacute:"É", Iacute:"Í", Oacute:"Ó", Uacute:"Ú", atilde:"ã", otilde:"õ", Atilde:"Ã", Otilde:"Õ", acirc:"â", ecirc:"ê", ocirc:"ô", Acirc:"Â", Ecirc:"Ê", Ocirc:"Ô", agrave:"à", Agrave:"À", ccedil:"ç", Ccedil:"Ç", uuml:"ü", ordm:"º", ordf:"ª", sect:"§", deg:"°", ndash:"–", mdash:"—", ldquo:"“", rdquo:"”", lsquo:"‘", rsquo:"’", hellip:"…", nbsp:" ", amp:"&", lt:"<", gt:">", quot:'"', apos:"'" })[n] ?? m).replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(+n))
+    .split("\n").map((l) => l.replace(/[ \t\r\f\v]+/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim(); })(x.texto));
 const juntarNotaPub = (nota, auto) => { nota=(nota||'').trim(); if(!nota) return auto;
   return ehRico(nota) ? nota+'<br><br><b>'+MARCA_PUB+'</b><br>'+esc(auto).replace(/\n/g,'<br>') : nota+'\n\n'+MARCA_PUB+'\n'+auto; };
 const notaDaDescPub = d => { d=String(d||''); const i=d.indexOf(MARCA_PUB); if(i<0) return '';
@@ -104,7 +109,7 @@ VIEWS.p_publicacoes = () => {
   const orig=x=>x.origem||'minha'; PUBF.origem=PUBF.origem||'minha';
   let P=S.publicacoes.filter(x=>orig(x)===PUBF.origem); if(PUBF.status) P=P.filter(x=>x.status===PUBF.status);
   if(PUBF.origem==='cliente' && PUBF.alerta) P=P.filter(x=>x.sem_advogado || /edital/i.test((x.tipo_comunicacao||'')+' '+(x.tipo_documento||'')));
-  if(b) P=P.filter(x=>buscaOk((x.numero||'')+' '+(x.texto||'')+' '+(x.orgao||'')+' '+nomeCli(cliDe(x)),b));
+  if(b) P=P.filter(x=>buscaOk((x.numero||'')+' '+txtPub(x)+' '+(x.orgao||'')+' '+nomeCli(cliDe(x)),b));
   // data de disponibilização
   if(PUBF.per==='hoje') P=P.filter(x=>d(x)===h);
   else if(PUBF.per==='ontem') P=P.filter(x=>d(x)===addDias(h,-1));
@@ -177,7 +182,7 @@ function cardPub(x){
       <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · '+esc(pols):''}</div></div>
     <div style="text-align:right;min-width:190px">${x.prazo_dias?`<div style="font-weight:600">${x.prazo_dias} ${rotContagem(x)}${ev?'':' <span class="muted" style="font-weight:400">(a confirmar)</span>'}</div>
       <div class="muted" style="font-size:12.5px">vence ${isoBr(prazoPub(x).fim)}${ev?` · agenda ${isoBr(ev.data)}`:' · fora da agenda'}</div>`:`<div class="neg" style="font-weight:600">Prazo não identificado</div><div class="muted" style="font-size:12.5px">${ev?'agenda '+isoBr(ev.data):'informe ao tratar'}</div>`}</div></div>
-  <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(x.texto||'')}</div></details>
+  <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(txtPub(x))}</div></details>
   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
     ${/^https:\/\//i.test(x.link||'')?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}${btSisPub(x)}
     ${!p&&pode('processos','editar')?`<button class="btn sm pri" onclick="vincularPub('${x.id}')">Vincular a processo existente</button><button class="btn sm" onclick="cadastrarDaPub('${x.id}')">Cadastrar como processo novo</button>`:''}
@@ -196,7 +201,7 @@ function cardPubCli(x){
     <div><b>${isoBr(x.data_disp)}</b> · ${esc(x.tribunal||'')} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} ${edital?'<span class="pill neg">EDITAL</span>':''} ${x.sem_advogado?'<span class="pill neg">⚠ sem advogado</span>':''} ${x.status!=='nova'?`<span class="pill neu">${x.status==='tratada'?'tratada':'ignorada'}</span>`:''}</div>
     <div style="margin-top:3px"><b class="num-copiar" onclick="copiar(${jsArg(x.numero||'')})" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> · ${/^processo /.test(x.oab||'')?'processo monitorado · cliente':'cliente monitorado'}: ${c?`<a style="cursor:pointer;text-decoration:underline" onclick="formCliente('${c.id}')">${esc(c.nome)}</a>`:'—'} ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">processo cadastrado</a>`:'<span class="muted">· processo não cadastrado</span>'}</div>
     <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · partes: '+esc(pols):''}</div></div></div>
-  <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(x.texto||'')}</div></details>
+  <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(txtPub(x))}</div></details>
   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
     ${/^https:\/\//i.test(x.link||'')?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(x.link)}">Abrir documento</a>`:''}${btSisPub(x)}
     ${!p&&pode('processos','editar')?`<button class="btn sm pri" onclick="cadastrarDaPub('${x.id}')">Cadastrar como processo</button><button class="btn sm" onclick="vincularPub('${x.id}')">Vincular a processo existente</button>`:''}
@@ -288,7 +293,7 @@ window.cadastrarDaPub = id => { const x=byId(S.publicacoes,id);
   const obs=setInterval(async()=>{ if(!$('#modal').classList.contains('hidden')) return; clearInterval(obs); const p=procPorNumero(x.numero); if(p){ x.processo_id=p.id; await q(sb.from('publicacoes').update({processo_id:p.id}).eq('id',id)); if(x.evento_id) await criarEventoPub(x); render(); gerarAndamentosPub().catch(()=>{}); } },800); };
 // Andamento gerado pela publicação: marcado com origem 'pub:<id>' para não duplicar.
 // Os registrados antes disso (pelo botão) são reconhecidos pela data e pelo começo do texto.
-const textoAndPub = x => (x.tipo_documento||'Intimação')+' publicada no DJEN em '+isoBr(x.data_disp)+'. '+(x.texto||'').replace(/\s+/g,' ').slice(0,900);
+const textoAndPub = x => (x.tipo_documento||'Intimação')+' publicada no DJEN em '+isoBr(x.data_disp)+'. '+txtPub(x).replace(/\s+/g,' ').slice(0,900);
 const soLetras = t => String(t||'').toLowerCase().replace(/<[^>]*>/g,' ').replace(/&[a-z]+;|&#[0-9]+;/g,' ').replace(/[^a-z0-9à-ú]/g,'');
 const chaveTextoPub = x => soLetras('publicada no DJEN em '+isoBr(x.data_disp)+'. '+(x.texto||'').replace(/\s+/g,' ').slice(0,300));
 function andDaPub(x){
@@ -311,6 +316,11 @@ window.andamentoDaPub = async (id, nota, silencioso) => { const x=byId(S.publica
 let gerandoAndPub=false;
 window.gerarAndamentosPub = async () => {
   if(gerandoAndPub || !pode('processos','editar') || !S.andamentos || !S.publicacoes?.length) return 0;
+  // andamentos gerados antes da limpeza do HTML: refaz o texto automático (a anotação do usuário fica)
+  for(const a of S.andamentos.filter(a=>String(a.origem||'').startsWith('pub:') && /<(html|body|article|header)\b/i.test(a.descricao||''))){
+    const x=byId(S.publicacoes,a.origem.slice(4)); if(!x) continue;
+    const nota=String(a.descricao).includes(MARCA_PUB)?notaDaDescPub(a.descricao):'', descricao=juntarNotaPub(nota, textoAndPub(x));
+    try{ await q(sb.from('andamentos').update({descricao}).eq('id',a.id)); a.descricao=descricao; }catch(e){ break; } }
   const excl=new Set(lerPref('pub_and_excl')||[]);
   const L=S.publicacoes.filter(x=>x.status==='nova' && x.processo_id && byId(S.processos,x.processo_id) && !excl.has(x.id) && !andDaPub(x));
   // publicações repetidas (mesmo processo, data e texto) geram um andamento só
