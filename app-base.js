@@ -492,7 +492,7 @@ function render(){
   if(item?.only && item.only!==S.escopo) S.view='painel';
   if(proc) S.viewProc=S.view; else S.viewFin=S.view;
   const ativo = proc && window.PROC_PAI ? (PROC_PAI[S.view]||S.view) : S.view;
-  $('#nav').innerHTML = navList.filter(n=>(!n.only||n.only===S.escopo) && !(n.disc && discreto())).map(n=> n.sep ? `<div class="sep">${n.sep}</div>` : `<a data-v="${n.id}" class="${n.id===ativo?'on':''}">${n.t}</a>`).join('');
+  $('#nav').innerHTML = navList.filter(n=>(!n.only||n.only===S.escopo) && !(n.disc && discreto())).map(n=> n.sep ? `<div class="sep">${n.sep}</div>` : `<a data-v="${n.id}" class="${n.id===ativo?'on':''}">${n.t}${window.navBadge?navBadge(n.id):''}</a>`).join('');
   $('#title').textContent = (navList.find(n=>n.id===S.view)||{}).t || (window.tituloProc?tituloProc():'');
   $('#tagEsc').textContent = proc ? 'Processos' : (S.escopo==='pessoal'?'Pessoal':'Escritório');
   const [y,m] = S.mes.split('-').map(Number);

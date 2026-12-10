@@ -367,3 +367,9 @@ window.vincularPub = id => {
     for(const y of S.publicacoes.filter(y=>!y.processo_id && digNum(y.numero)===digNum(x.numero))){ y.processo_id=pid; await q(sb.from('publicacoes').update({processo_id:pid}).eq('id',y.id)); if(y.evento_id) await criarEventoPub(y); }
     fecharModal(); toast('Vinculado ao processo de '+nomeCli(p.cliente_id)+'.'); render(); gerarAndamentosPub().catch(()=>{}); };
 };
+
+// menu: número de publicações novas (ainda não tratadas); destaca as que chegaram hoje
+window.navBadge = id => { if(id!=='p_publicacoes' || !S.publicacoes) return '';
+  const nv=S.publicacoes.filter(x=>x.status==='nova'); if(!nv.length) return '';
+  const h=hoje(), dia=x=>{ if(!x.created_at) return ''; const d=new Date(x.created_at); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }, hj=nv.filter(x=>dia(x)===h||x.data_disp===h).length;
+  return ` <span title="${nv.length} publicação(ões) nova(s) aguardando tratamento${hj?` · ${hj} chegou(aram) hoje`:''}" style="display:inline-block;min-width:20px;padding:1px 7px;margin-left:6px;border-radius:10px;background:#e5484d;color:#fff;font-size:11.5px;font-weight:700;text-align:center;line-height:17px">${hj&&hj<nv.length?hj+' hoje · '+nv.length:nv.length}</span>`; };
