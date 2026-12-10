@@ -12,8 +12,9 @@ const BUCKET = "assinaturas";
 const SITE = "https://sistema.barbosaebiondi.adv.br/";
 const ESCRITORIO = "Barbosa e Biondi Advogados";
 // e-mail que envia o código de confirmação (Gmail com "senha de app"): segredos da função no Supabase
-const MAIL_USER = (Deno.env.get("ASSINATURA_EMAIL") || "").trim();
-const MAIL_PASS = (Deno.env.get("ASSINATURA_SENHA_APP") || "").replace(/\s+/g, "");
+// (ASSINATURA_EMAIL/ASSINATURA_SENHA_APP ou os já usados pelo sistema, GMAIL_USER/GMAIL_APP_PASS)
+const MAIL_USER = (Deno.env.get("ASSINATURA_EMAIL") || Deno.env.get("GMAIL_USER") || "").trim();
+const MAIL_PASS = (Deno.env.get("ASSINATURA_SENHA_APP") || Deno.env.get("GMAIL_APP_PASS") || "").replace(/\s+/g, "");
 const MAIL_OK = !!(MAIL_USER && MAIL_PASS);
 
 const cors = {
