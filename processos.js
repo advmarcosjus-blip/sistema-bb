@@ -86,7 +86,8 @@ window.botaoNovoProc = () => {
 };
 
 /* ---------- helpers ---------- */
-const procsDoCli = id => S.processos.filter(p=>p.cliente_id===id);
+// processos do cliente: os dele e aqueles em que ele aparece como outra parte cadastrada como cliente
+const procsDoCli = id => S.processos.filter(p=>p.cliente_id===id || ['ativo','passivo','terceiro'].some(k=>(p.partes?.[k]||[]).some(x=>x.cliente_id===id)));
 const nomeProcCurto = p => p ? (p.numero || p.acao || 'Processo sem número') : '';
 const ultimoAnd = pid => S.andamentos.filter(a=>a.processo_id===pid).sort((a,b)=>b.data.localeCompare(a.data))[0];
 const diasEntre = (a,b) => Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/86400000);

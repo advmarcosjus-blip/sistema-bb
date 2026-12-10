@@ -58,7 +58,7 @@ VIEWS.p_processos = () => {
     if(PF.semAnd) P=P.filter(p=>{ const u=ultimoAnd(p.id); const ref=u?u.data:(p.distribuicao||p.created_at.slice(0,10)); return diasEntre(ref,h)>=Number(PF.semAnd); });
     if(PF.prazo){ const ev=pid=>S.eventos.filter(e=>!e.concluido&&e.processo_id===pid);
       P=P.filter(p=> PF.prazo==='pend'?ev(p.id).length : PF.prazo==='atras'?ev(p.id).some(e=>e.data<h) : !ev(p.id).length); }
-    if(b) P=P.filter(p=>buscaOk((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+(p.vara||'')+' '+textoPuro(p.obs),b) || (bd.length>=4 && [p.numero].concat(p.numeros_vinculados||[]).some(n=>digNum(n).includes(bd))));
+    if(b) P=P.filter(p=>buscaOk((p.acao||'')+' '+(p.descricao||'')+' '+nomeCli(p.cliente_id)+' '+(p.parte_contraria||'')+' '+['ativo','passivo','terceiro'].flatMap(k=>(p.partes?.[k]||[]).map(x=>x.nome)).join(' ')+' '+(p.vara||'')+' '+textoPuro(p.obs),b) || (bd.length>=4 && [p.numero].concat(p.numeros_vinculados||[]).some(n=>digNum(n).includes(bd))));
     const dt=p=>p.distribuicao||p.created_at.slice(0,10), ua=p=>ultimoAnd(p.id)?.data||'';
     P.sort(PF.ordem==='dist'?(a,b)=>dt(a).localeCompare(dt(b)):PF.ordem==='and'?(a,b)=>ua(b).localeCompare(ua(a)):PF.ordem==='cliente'?(a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)):PF.ordem==='numero'?(a,b)=>(a.numero||'~').localeCompare(b.numero||'~'):(a,b)=>dt(b).localeCompare(dt(a)));
     $('#pfN').textContent=P.length+' processo(s)'; PROC_FILTRADOS=P;
@@ -135,7 +135,8 @@ VIEWS.p_processo = () => {
   if(S.procAba==='dados') corpo = `<div class="card">
       ${campo('Número', p.numero?`<b>${esc(p.numero)}</b> <button class="btn sm" onclick="copiar(${jsArg(p.numero)})">Copiar</button>${inval?' <span class="pill late">dígito verificador não confere</span>':''}`:'<span class="muted">sem número (aguardando distribuição)</span>')}
       ${campo('Cliente', c?`<a style="cursor:pointer;text-decoration:underline" onclick="abrirCliente('${c.id}')">${esc(nomeCliExib(c))}</a>`:'')}
-      ${campo('Polo do cliente', esc(p.polo||''))}${campo('Parte contrária', esc(p.parte_contraria||''))}
+      ${(()=>{ const P=partesDe(p), li=lado=>nomesPolo(p,lado).map((n,i)=>esc(n)+(P.lado===lado&&i===0?' <span class="pill ok" style="font-size:11px">cliente</span>':(P[lado][i-(P.lado===lado?1:0)]?.cliente_id?' <span class="pill ok" style="font-size:11px">cliente</span>':''))).join('<br>');
+        return campo('Jurisdição', p.jurisdicao==='voluntaria'?'Voluntária':'')+campo(plural(P.denom[0],nomesPolo(p,'ativo').length)+' (polo ativo)', li('ativo'))+campo(plural(P.denom[1],nomesPolo(p,'passivo').length)+' (polo passivo)', li('passivo'))+campo('Terceiro interessado', li('terceiro'))+campo('Ministério Público', p.mp_atua?'Atua no processo (fiscal da ordem jurídica)':''); })()}
       ${campo('Ação / classe', esc(p.acao||''))}${campo('Sistema', esc(p.sistema||'') + (LINK_SISTEMA[p.sistema]?` <a class="btn sm" target="_blank" rel="noopener" href="${LINK_SISTEMA[p.sistema]}" onclick="${p.numero?`copiar(${jsArg(p.numero)});toast('Número copiado. No ${esc(p.sistema)}, aperte Ctrl+Shift+F, cole (Ctrl+V) e Enter.')`:''}">Abrir no ${esc(p.sistema)}${p.numero?' (copia o número)':''}</a>`:''))}
       ${campo('Tribunal', esc(p.tribunal||''))}${campo('Comarca', esc(p.comarca||''))}${campo('Juízo / vara', esc(p.vara||''))}
       ${campo('Distribuição', fdata(p.distribuicao))}${campo('Valor da causa', p.valor_causa?brl(p.valor_causa):'')}
@@ -167,6 +168,25 @@ VIEWS.p_processo = () => {
   if(S.procAba==='arquivos') odAbaProcesso(p);
 };
 
+
+/* ---------- partes do processo: vários nomes por polo, terceiros interessados ----------
+   partes = {denom:['Autor','Réu'], lado:'ativo'|'passivo'|'terceiro' (polo do cliente principal),
+             ativo:[{nome, cliente_id}], passivo:[...], terceiro:[...]}   (o cliente principal não entra nas listas)
+   polo e parte_contraria continuam gravados (derivados) para o resto do sistema. */
+const DENOM_POLOS = [['Autor','Réu'],['Requerente','Requerido'],['Exequente','Executado'],['Embargante','Embargado'],['Impetrante','Impetrado'],['Reclamante','Reclamado'],['Apelante','Apelado'],['Agravante','Agravado'],['Recorrente','Recorrido'],['Querelante','Querelado'],['Autor do fato','Vítima'],['Requerente','Interessado']];
+const POLO_PASSIVO_RE = /^(r[eé]u|requerid|executad|embargad|impetrad|reclamad|apelad|agravad|recorrid|querelad|investigad|acusad|denunciad|interessad)/i;
+const plural = (t, n) => n>1 ? ({'Réu':'Réus','Autor':'Autores','Autor do fato':'Autores do fato'}[t] || (/[rlz]$/i.test(t)?t+'es':t+'s')) : t;
+window.partesDe = p => {
+  if(p?.partes && p.partes.denom) return p.partes;
+  // processo antigo: monta a partir de "polo do cliente" e "parte contrária"
+  const pas = POLO_PASSIVO_RE.test(p?.polo||''), terc = /terceiro/i.test(p?.polo||'');
+  const par = DENOM_POLOS.find(d=>d.some(x=>x.toLowerCase()===String(p?.polo||'').trim().toLowerCase())) || ['Autor','Réu'];
+  const outra = (p?.parte_contraria||'').trim() ? [{nome:p.parte_contraria.trim()}] : [];
+  return {denom:par, lado: terc?'terceiro':pas?'passivo':'ativo', ativo: pas||terc?outra:[], passivo: pas||terc?[]:outra, terceiro:[]};
+};
+const nomesPolo = (p, lado) => { const P=partesDe(p), c=byId(S.clientes,p.cliente_id), L=(P[lado]||[]).map(x=>x.nome);
+  return P.lado===lado && c ? [nomeCliExib(c)].concat(L) : L; };
+
 window.formProcesso = (id, pre={}) => {
   const p = id ? byId(S.processos,id) : Object.assign({numero:'',cliente_id:'',acao:'',sistema:'eproc',tribunal:'TJMG',comarca:'',vara:'',parte_contraria:'',polo:'',status:'andamento',distribuicao:'',valor_causa:'',etiquetas:[],segredo:false,obs:''}, pre);
   const comarcas=[...new Set(S.processos.map(x=>x.comarca).filter(Boolean).concat(['Montes Claros','Diamantina','Turmalina']))].sort();
@@ -177,8 +197,10 @@ window.formProcesso = (id, pre={}) => {
     <label class="f"><span>Número (CNJ)</span><input id="xNum" value="${esc(p.numero||'')}" placeholder="0000000-00.0000.0.00.0000"></label>
     <label class="f"><span>Situação</span><select id="xSt">${Object.entries(STATUS_PROC).map(([k,v])=>`<option value="${k}" ${p.status===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <label class="f s2"><span>Ação / classe</span><input id="xAcao" value="${esc(p.acao||p.descricao||'')}" placeholder="Ex.: Ação de alimentos"></label>
-    <label class="f"><span>Polo do cliente</span><input id="xPolo" value="${esc(p.polo||'')}" list="dlPolo"><datalist id="dlPolo">${POLOS.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
-    <label class="f"><span>Parte contrária</span><input id="xParte" value="${esc(p.parte_contraria||'')}"></label>
+    <label class="f"><span>Jurisdição</span><select id="xJur"><option value="contenciosa">Contenciosa</option><option value="voluntaria" ${p.jurisdicao==='voluntaria'?'selected':''}>Voluntária (sem réu)</option></select></label>
+    <label class="f"><span>Denominação dos polos</span><select id="xDen"></select></label>
+    <div class="s2 s4" id="xPartes" style="margin-bottom:10px"></div>
+    <label class="chk s2"><input type="checkbox" id="xMp" ${p.mp_atua?'checked':''}> Ministério Público atua no processo (fiscal da ordem jurídica)</label>
     <label class="f"><span>Sistema</span><select id="xSis">${SISTEMAS.concat(p.sistema&&!SISTEMAS.includes(p.sistema)?[p.sistema]:[]).map(x=>`<option ${p.sistema===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>
     <label class="f"><span>Tribunal</span><input id="xTrib" value="${esc(p.tribunal||'')}" list="dlTrib"><datalist id="dlTrib"><option value="TJMG"><option value="TRT3"><option value="TRF6"><option value="STJ"><option value="TJPA"><option value="TJSC"></datalist></label>
     <label class="f"><span>Comarca</span><input id="xCom" value="${esc(p.comarca||'')}" list="dlCom"><datalist id="dlCom">${comarcas.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
@@ -200,6 +222,38 @@ window.formProcesso = (id, pre={}) => {
     <label class="chk s2" title="Busca todo dia no DJEN publicações deste número, mesmo antes de você estar habilitado (ex.: aguardando citação)"><input type="checkbox" id="xMon" ${p.monitorar_djen?'checked':''}> Monitorar publicações deste processo</label>
   </div><div class="err" id="xErr"></div>
   <div class="modal-actions">${id&&pode('processos','excluir')?'<button class="btn danger" id="xDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="xOk">Salvar</button></div>`,{largo:true});
+  // ---- partes ----
+  const PT = JSON.parse(JSON.stringify(partesDe(p))); ['ativo','passivo','terceiro'].forEach(k=>PT[k]=PT[k]||[]);
+  PT.temTerc = PT.terceiro.length>0;
+  const cliNomes = S.clientes.filter(c=>c.ativo!==false).map(c=>c.nome);
+  const cliPorNome = n => { const k=normNome(n); return k ? S.clientes.find(c=>normNome(c.nome)===k) : null; };
+  const pintaDen = () => { const vol=$('#xJur').value==='voluntaria', ops=vol?[['Requerente','Interessado']]:DENOM_POLOS.filter(d=>d[1]!=='Interessado');
+    const atual=PT.denom.join('|'), lista=ops.some(d=>d.join('|')===atual)?ops:ops.concat([PT.denom]);
+    $('#xDen').innerHTML = lista.map(d=>`<option value="${esc(d.join('|'))}" ${d.join('|')===atual?'selected':''}>${esc(d[0])} × ${esc(d[1])}</option>`).join('');
+    PT.denom = $('#xDen').value.split('|'); };
+  const lerPartes = () => document.querySelectorAll('#xPartes [data-lado]').forEach(i=>{ const it=PT[i.dataset.lado][+i.dataset.i]; if(it){ it.nome=i.value; const c=cliPorNome(i.value); it.cliente_id=c?.id||null; } });
+  const pintaPartes = () => { const vol=$('#xJur').value==='voluntaria', cli=byId(S.clientes,$('#xCli').value), nomeCli=cli?nomeCliExib(cli):'(escolha o cliente acima)';
+    if(vol && PT.lado==='passivo') PT.lado='ativo';
+    const titulo={ativo:'Polo ativo · '+PT.denom[0], passivo:'Polo passivo · '+PT.denom[1], terceiro:'Terceiro interessado'};
+    const bloco = lado => { if(lado==='passivo' && vol && !PT.passivo.length) return `<div style="margin-top:8px"><button type="button" class="btn sm" data-add="passivo">+ Incluir ${esc(PT.denom[1].toLowerCase())}</button> <span class="muted" style="font-size:12px">jurisdição voluntária não tem réu</span></div>`;
+      if(lado==='terceiro' && !PT.temTerc) return `<div style="margin-top:8px"><button type="button" class="btn sm" data-add="terceiro">+ Incluir terceiro interessado</button></div>`;
+      const linhas = (PT.lado===lado?[`<div class="row" style="gap:6px;margin-top:4px"><input value="${esc(nomeCli)}" disabled style="flex:1;padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:#f4f7fc"><span class="pill ok" style="font-size:11px">cliente</span></div>`]:[])
+        .concat(PT[lado].map((x,i)=>`<div class="row" style="gap:6px;margin-top:4px"><input data-lado="${lado}" data-i="${i}" list="dlCliN" value="${esc(x.nome||'')}" placeholder="Nome da parte" style="flex:1;padding:7px 10px;border:1px solid var(--line);border-radius:7px"><span class="pill ok ${x.cliente_id?'':'hidden'}" data-pcli style="font-size:11px" title="Também é cliente do escritório">cliente</span><button type="button" class="btn sm" data-del="${lado}" data-i="${i}" title="Tirar desta lista">✕</button></div>`));
+      return `<div style="margin-top:10px;padding:8px 10px;border:1px solid var(--line);border-radius:8px"><div class="row"><b class="grow" style="font-size:13px">${esc(titulo[lado])}${PT.lado===lado?'':''}</b>
+        ${PT.lado!==lado?`<a style="cursor:pointer;font-size:12px;text-decoration:underline" data-lcli="${lado}">o cliente está neste polo</a>`:''}</div>${linhas.join('')||'<div class="muted" style="font-size:12.5px;margin-top:4px">Ninguém neste polo ainda.</div>'}
+        <button type="button" class="btn sm" data-add="${lado}" style="margin-top:6px">+ Adicionar ${lado==='terceiro'?'terceiro':'pessoa'}</button></div>`; };
+    $('#xPartes').innerHTML = `<span style="display:block;font-size:12.5px;color:var(--ink2)">Partes <span class="muted">(o cliente escolhido acima já entra no polo dele; as demais pessoas não precisam ser clientes)</span></span><datalist id="dlCliN">${cliNomes.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`
+      + bloco('ativo') + bloco('passivo') + bloco('terceiro');
+    $('#xPartes').querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{ lerPartes(); const l=b.dataset.add; if(l==='terceiro') PT.temTerc=true; PT[l].push({nome:''}); pintaPartes(); const ins=$('#xPartes').querySelectorAll(`[data-lado="${l}"]`); ins[ins.length-1]?.focus(); });
+    $('#xPartes').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ lerPartes(); PT[b.dataset.del].splice(+b.dataset.i,1); if(b.dataset.del==='terceiro' && !PT.terceiro.length && PT.lado!=='terceiro') PT.temTerc=false; pintaPartes(); });
+    $('#xPartes').querySelectorAll('[data-lcli]').forEach(a=>a.onclick=()=>{ lerPartes(); PT.lado=a.dataset.lcli; if(PT.lado==='terceiro') PT.temTerc=true; pintaPartes(); });
+    // ao digitar só marca se o nome é de um cliente (sem redesenhar, para não perder o clique seguinte)
+    $('#xPartes').querySelectorAll('[data-lado]').forEach(i=>i.oninput=()=>{ lerPartes(); i.parentElement.querySelector('[data-pcli]')?.classList.toggle('hidden', !cliPorNome(i.value)); }); };
+  pintaDen(); pintaPartes();
+  $('#xJur').onchange=()=>{ lerPartes(); const vol=$('#xJur').value==='voluntaria', ehVol=PT.denom.join('|')==='Requerente|Interessado';
+    if(vol && !ehVol) PT.denom=['Requerente','Interessado']; else if(!vol && ehVol) PT.denom=['Autor','Réu']; pintaDen(); pintaPartes(); };
+  $('#xDen').onchange=()=>{ lerPartes(); PT.denom=$('#xDen').value.split('|'); pintaPartes(); };
+  $('#xCli').addEventListener('change',()=>{ lerPartes(); pintaPartes(); });
   let etqSel = new Set(p.etiquetas||[]);
   const pintaEtq=()=>{ const nomes=[...new Set((S.etiquetas||[]).map(e=>e.nome).concat([...etqSel]))].sort((a,b)=>a.localeCompare(b));
     $('#xEtqBox').innerHTML = nomes.map(n=>{ const c=corEtq(n), on=etqSel.has(n); return `<button type="button" data-etq="${esc(n)}" style="cursor:pointer;border:1.5px solid ${c};background:${on?c:'#fff'};color:${on?'#fff':c};border-radius:20px;padding:3px 11px;font-size:12.5px;font-weight:600">${on?'✓ ':''}${esc(n)}</button>`; }).join('') || '<span class="muted" style="font-size:12.5px">Nenhuma etiqueta cadastrada. Crie a primeira abaixo.</span>';
@@ -212,7 +266,7 @@ window.formProcesso = (id, pre={}) => {
     if(!ex){ const d=await q(sb.from('etiquetas').insert({nome:n,cor:CORES_ETQ[(S.etiquetas||[]).length%CORES_ETQ.length]}).select()); S.etiquetas.push(d[0]); ex=d[0]; }
     etqSel.add(ex.nome); $('#xEtqNova').value=''; pintaEtq(); };
   $('#xEtqNova').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#xEtqAdd').click(); } };
-  const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,polo:$('#xPolo').value,parte_contraria:$('#xParte').value,sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:[...etqSel],segredo:$('#xSeg').checked,monitorar_djen:$('#xMon').checked,obs:$('#xObs').value,status:$('#xSt').value,numeros_vinculados:$('#xVinc').value,apenso_de:$('#xApDe')?$('#xApDe').value:(p.apenso_de||''),apenso_motivo:$('#xApMot')?$('#xApMot').value:(p.apenso_motivo||''),apenso_data:$('#xApData')?$('#xApData').value:(p.apenso_data||'')});
+  const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,jurisdicao:$('#xJur').value,mp_atua:$('#xMp').checked,partes:(lerPartes(),JSON.parse(JSON.stringify(PT))),sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:[...etqSel],segredo:$('#xSeg').checked,monitorar_djen:$('#xMon').checked,obs:$('#xObs').value,status:$('#xSt').value,numeros_vinculados:$('#xVinc').value,apenso_de:$('#xApDe')?$('#xApDe').value:(p.apenso_de||''),apenso_motivo:$('#xApMot')?$('#xApMot').value:(p.apenso_motivo||''),apenso_data:$('#xApData')?$('#xApData').value:(p.apenso_data||'')});
   // campos do apensamento: motivo e data só aparecem quando há principal escolhido
   const apVis=()=>{ if(!$('#xApDe')) return; const v=$('#xApDe').value; document.querySelectorAll('#modalBox .xApX').forEach(e=>e.classList.toggle('hidden',!v));
     $('#modalBox .xApAndL').classList.toggle('hidden', v===(p.apenso_de||''));
@@ -226,16 +280,28 @@ window.formProcesso = (id, pre={}) => {
     $('#xErr').textContent = v && !validarCNJ(v) ? 'Atenção: o dígito verificador deste número não confere. Confira antes de salvar.' : ''; };
   $('#xOk').onclick = async () => {
     const st=estado();
-    const row={numero:mascaraCNJ(st.numero.trim())||null,cliente_id:st.cliente_id||null,acao:st.acao.trim()||null,descricao:st.acao.trim()||null,polo:st.polo.trim()||null,parte_contraria:st.parte_contraria.trim()||null,sistema:st.sistema,tribunal:st.tribunal.trim()||null,comarca:st.comarca.trim()||null,vara:st.vara.trim()||null,distribuicao:st.distribuicao||null,valor_causa:st.valor_causa===''?null:Number(st.valor_causa),etiquetas:st.etiquetas,segredo:st.segredo,monitorar_djen:!!st.monitorar_djen,obs:st.obs.trim()||null,status:st.status,numeros_vinculados:(st.numeros_vinculados||'').split(/\n+/).map(s=>s.trim()).filter(Boolean).map(s=>{ const [n,...t]=s.split('|'); return mascaraCNJ(n.trim())+(t.length?' | '+t.join('|').trim():''); }),updated_at:new Date().toISOString()};
+    const row={numero:mascaraCNJ(st.numero.trim())||null,cliente_id:st.cliente_id||null,acao:st.acao.trim()||null,descricao:st.acao.trim()||null,sistema:st.sistema,tribunal:st.tribunal.trim()||null,comarca:st.comarca.trim()||null,vara:st.vara.trim()||null,distribuicao:st.distribuicao||null,valor_causa:st.valor_causa===''?null:Number(st.valor_causa),etiquetas:st.etiquetas,segredo:st.segredo,monitorar_djen:!!st.monitorar_djen,obs:st.obs.trim()||null,status:st.status,numeros_vinculados:(st.numeros_vinculados||'').split(/\n+/).map(s=>s.trim()).filter(Boolean).map(s=>{ const [n,...t]=s.split('|'); return mascaraCNJ(n.trim())+(t.length?' | '+t.join('|').trim():''); }),updated_at:new Date().toISOString()};
     if(!row.cliente_id){ $('#xErr').textContent='Escolha o cliente.'; return; }
+    // partes: limpa linhas vazias, deriva polo e parte contrária, exige alguém em cada polo
+    { const P=st.partes; delete P.temTerc; ['ativo','passivo','terceiro'].forEach(k=>P[k]=(P[k]||[]).map(x=>({nome:String(x.nome||'').trim(),...(x.cliente_id?{cliente_id:x.cliente_id}:{})})).filter(x=>x.nome));
+      const vol=st.jurisdicao==='voluntaria', n=l=>P[l].length+(P.lado===l?1:0);
+      if(!n('ativo')){ $('#xErr').textContent=`Informe ao menos uma pessoa no polo ativo (${P.denom[0]}).`; return; }
+      if(!vol && !n('passivo')){ $('#xErr').textContent=`Informe ao menos uma pessoa no polo passivo (${P.denom[1]}). Se não houver réu, marque jurisdição voluntária.`; return; }
+      const contra = P.lado==='passivo' ? P.ativo : P.lado==='ativo' ? P.passivo : P.ativo;
+      Object.assign(row,{partes:P, jurisdicao:st.jurisdicao, mp_atua:!!st.mp_atua,
+        polo: P.lado==='terceiro' ? 'Terceiro interessado' : P.denom[P.lado==='ativo'?0:1],
+        parte_contraria: contra.length ? contra[0].nome+(contra.length>1?(contra.length===2?' e '+contra[1].nome:' e outros'):'') : null}); }
     if(!row.acao){ $('#xErr').textContent='Informe a ação / classe.'; return; }
     // não deixa cadastrar o mesmo processo duas vezes (o banco também impede)
     const dupP=processoComNumero(S.processos,row.numero,id);
     if(dupP && (!dupP.vinculado || !id)){ $('#xErr').innerHTML='Não é possível salvar. '+msgDupProc(dupP); $('#xDupAbrir').onclick=()=>{ modalSujo=false; fecharModal(); abrirProcesso(dupP.processo.id); }; toast('Processo já cadastrado.'); return; }
     const eAp=erroApenso(S.processos,id,st.apenso_de); if(eAp){ $('#xErr').textContent=eAp; return; }
     let pid=id;
-    if(id){ await q(sb.from('processos').update(row).eq('id',id)); Object.assign(p,row); }
-    else { const d=await q(sb.from('processos').insert(row).select()); S.processos.push(d[0]); pid=d[0].id; }
+    const gravar = async r => id ? sb.from('processos').update(r).eq('id',id).select() : sb.from('processos').insert(r).select();
+    let res = await gravar(row);
+    if(res.error && /partes|jurisdicao|mp_atua/.test(res.error.message||'')){ const {partes,jurisdicao,mp_atua,...sem}=row; res=await gravar(sem); if(!res.error) toast('Salvo sem as partes detalhadas: rode a migração 48 no Supabase.'); }
+    if(res.error){ $('#xErr').textContent='Não foi possível salvar: '+res.error.message; return; }
+    if(id) Object.assign(p,row); else { S.processos.push(res.data[0]); pid=res.data[0].id; }
     if($('#xApDe')) await gravarApenso(pid,st.apenso_de,st.apenso_motivo.trim(),st.apenso_data,$('#xApAnd').checked);
     fecharModal(); toast('Processo salvo.'); abrirProcesso(pid);
   };
