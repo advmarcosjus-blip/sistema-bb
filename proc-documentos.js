@@ -154,7 +154,7 @@ VIEWS.p_documentos = () => {
     let h='<h3>3. Dados do contrato</h3><div class="fgrid">';
     if(has('numero_contrato')) h+=`<label class="f"><span>Nº do contrato</span><input id="c_numero_contrato" value="${proximoNumeroContrato()}"></label>`;
     if(has('comarca')) h+=`<label class="f"><span>Comarca</span><input id="c_comarca" value="${esc(p?.comarca?(p.comarca+'/MG'):'')}" placeholder="Ex.: Montes Claros/MG"></label>`;
-    if(has('objeto')) h+=`<label class="f s2"><span>Objeto (ação / serviço)</span><input id="c_objeto" value="${esc(p?.acao?p.acao.toLowerCase():'')}"></label>`;
+    if(has('objeto')) h+=`<label class="f s2"><span>Objeto (ação / serviço)</span><textarea id="c_objeto" rows="3" style="resize:vertical;min-height:62px">${esc(p?.acao?p.acao.toLowerCase():'')}</textarea></label>`;
     if(has('instancias')) h+=`<label class="f"><span>Instâncias</span><select id="c_instancias"><option>primeira</option><option>primeira e segunda</option><option>primeira, segunda e terceira</option><option>segunda</option><option>terceira</option></select></label>`;
     if(has('percentual_exito')) h+=`<label class="f"><span>Percentual de êxito</span><input id="c_percentual_exito" placeholder="Ex.: 20% (vinte por cento)"></label>`;
     h+='</div>';
