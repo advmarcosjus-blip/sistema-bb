@@ -11,7 +11,7 @@ const assStatus = a => a.status==='pendente' && new Date(a.expira_em) < new Date
 const assPrincipal = a => (a.lote && byId(S.assinaturas||[],a.lote)) || a;
 const assDoLote = a => a.lote ? (S.assinaturas||[]).filter(x=>x.lote===a.lote).sort((x,y)=>(x.ordem||0)-(y.ordem||0)) : [a];
 const assLink = a => location.origin + location.pathname.replace(/[^/]*$/, '') + 'assinar.html?t=' + assPrincipal(a).token;
-const ASSF = {status:'', busca:''};
+const ASSF = {status:'', busca:'', fech:new Set()};
 let PDFLIB = null;
 async function pdfLib(){ if(PDFLIB) return PDFLIB; await new Promise((ok,err)=>{ const s=document.createElement('script'); s.src='https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js'; s.onload=ok; s.onerror=()=>err(new Error('Não foi possível carregar o pdf-lib.')); document.head.appendChild(s); }); PDFLIB=window.PDFLib; return PDFLIB; }
 async function juntarPdfs(blobs){
@@ -32,6 +32,36 @@ window.carregarAssinaturas = async () => {
   S.assinaturas = r.error ? [] : r.data;
 };
 
+// lista organizada por cliente; documentos enviados no mesmo link ficam juntos
+const assLinha = (a, noLote) => { const st=assStatus(a), [t,c]=ASS_ST[st]; const nAb=(a.eventos||[]).filter(e=>e.e==='visualizou').length;
+  return `<tr><td${noLote?' style="padding-left:26px"':''}>${fdata(a.created_at.slice(0,10))}</td><td><b>${esc(a.titulo)}</b>${a.exige_selfie?' <span title="Exige selfie">🤳</span>':''}${a.exige_doc?' <span title="Exige foto do documento">🆔</span>':''}${a.exige_codigo?' <span title="Código por e-mail">📧</span>':''}</td>
+    <td>${esc(a.signatario_nome)}${a.signatario_contato?`<br><span class="muted" style="font-size:12.5px">${esc(a.signatario_contato)}</span>`:''}</td>
+    <td><span class="pill ${c}">${t}</span>${a.assinado_em?`<br><span class="muted" style="font-size:12px">${new Date(a.assinado_em).toLocaleString('pt-BR')}</span>`:st==='pendente'?`<br><span class="muted" style="font-size:12px">${nAb?`abriu ${nAb} ${nAb>1?'vezes':'vez'}`:'ainda não abriu'}</span>`:''}</td>
+    <td style="font-family:monospace">${esc(a.codigo)}</td>
+    <td class="num" style="white-space:nowrap">${st==='assinado'?`<button class="btn sm pri" onclick="assBaixar('${a.id}',true)">PDF assinado</button>`:''}
+      ${st==='pendente'&&!noLote?`<button class="btn sm" onclick="assEnviar('${a.id}')">Enviar link</button>`:''}
+      <button class="btn sm" onclick="assDetalhes('${a.id}')">Detalhes</button></td></tr>`; };
+function assGrupos(L){
+  const porCli=new Map();
+  L.forEach(a=>{ const k=a.cliente_id||''; if(!porCli.has(k)) porCli.set(k,[]); porCli.get(k).push(a); });
+  const recente=arr=>arr.reduce((m,a)=>a.created_at>m?a.created_at:m,'');
+  return [...porCli.entries()].sort((x,y)=>recente(y[1]).localeCompare(recente(x[1]))).map(([cid,arr])=>{
+    const cli=byId(S.clientes,cid), nome=cli?nomeCliExib(cli):'Sem cliente', fech=ASSF.fech.has(cid);
+    const pend=arr.filter(a=>assStatus(a)==='pendente').length, assn=arr.filter(a=>a.status==='assinado').length;
+    let h=`<tr class="as-cli" onclick="assTogCli('${cid}')" style="cursor:pointer;background:var(--bg2,#f3f5f8)"><td colspan="6"><b>${fech?'▸':'▾'} ${esc(nome)}</b> <span class="muted" style="font-size:12.5px">· ${arr.length} documento${arr.length>1?'s':''}${assn?` · ${assn} assinado${assn>1?'s':''}`:''}${pend?` · <span style="color:#b26a00">${pend} aguardando</span>`:''}</span></td></tr>`;
+    if(fech) return h;
+    const envios=new Map(); arr.forEach(a=>{ const k=a.lote||a.id; if(!envios.has(k)) envios.set(k,[]); envios.get(k).push(a); });
+    [...envios.values()].sort((x,y)=>recente(y).localeCompare(recente(x))).forEach(g=>{
+      g.sort((x,y)=>(x.ordem||0)-(y.ordem||0));
+      if(g.length===1){ h+=assLinha(g[0],false); return; }
+      const pg=g.find(a=>assStatus(a)==='pendente');
+      h+=`<tr><td colspan="6" style="padding:8px 10px 2px;border-bottom:0"><span class="muted" style="font-size:12.5px">📎 Enviados juntos no mesmo link em ${fdata(g[0].created_at.slice(0,10))} · ${g.length} documentos</span>${pg?` <button class="btn sm" style="margin-left:8px" onclick="assEnviar('${pg.id}')">Enviar link</button>`:''}</td></tr>`;
+      h+=g.map(a=>assLinha(a,true)).join('');
+    });
+    return h; }).join('');
+}
+window.assTogCli = cid => { ASSF.fech.has(cid)?ASSF.fech.delete(cid):ASSF.fech.add(cid); VIEWS.p_assinaturas(); };
+
 VIEWS.p_assinaturas = () => {
   const L0=(S.assinaturas||[]);
   const cont={}; L0.forEach(a=>{ const k=assStatus(a); cont[k]=(cont[k]||0)+1; });
@@ -41,14 +71,7 @@ VIEWS.p_assinaturas = () => {
     <div class="seg">${[['','Todas'],['pendente','Aguardando'],['assinado','Assinadas'],['expirado','Expiradas'],['cancelado','Canceladas']].map(([k,t])=>`<button class="${ASSF.status===k?'on':''}" onclick="ASSF.status='${k}';VIEWS.p_assinaturas()">${t}${k&&cont[k]?` (${cont[k]})`:''}</button>`).join('')}</div>
     <span class="grow"></span><button class="btn pri" onclick="novaAssinatura()">+ Enviar documento para assinatura</button></div>
   <div class="card" style="padding:0"><div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Enviado em</th><th>Documento</th><th>Signatário</th><th>Situação</th><th>Código</th><th></th></tr></thead><tbody>
-  ${L.map(a=>{ const st=assStatus(a), [t,c]=ASS_ST[st]; const cli=byId(S.clientes,a.cliente_id);
-    return `<tr><td>${fdata(a.created_at.slice(0,10))}</td><td><b>${esc(a.titulo)}</b>${a.exige_selfie?' <span title="Exige selfie">🤳</span>':''}${a.exige_doc?' <span title="Exige foto do documento">🪪</span>':''}${a.exige_codigo?' <span title="Código por e-mail">✉️</span>':''}${cli?`<br><span class="muted" style="font-size:12.5px">${esc(nomeCliExib(cli))}</span>`:''}${a.lote&&assDoLote(a).length>1?`<br><span class="muted" style="font-size:12px">📎 enviado no mesmo link com mais ${assDoLote(a).length-1} documento(s)</span>`:''}</td>
-    <td>${esc(a.signatario_nome)}${a.signatario_contato?`<br><span class="muted" style="font-size:12.5px">${esc(a.signatario_contato)}</span>`:''}</td>
-    <td><span class="pill ${c}">${t}</span>${a.assinado_em?`<br><span class="muted" style="font-size:12px">${new Date(a.assinado_em).toLocaleString('pt-BR')} · aberto ${(a.eventos||[]).filter(e=>e.e==='visualizou').length}x</span>`:st==='pendente'?`<br><span class="muted" style="font-size:12px">${(n=>n?`abriu ${n} ${n>1?'vezes':'vez'}`:'ainda não abriu')((a.eventos||[]).filter(e=>e.e==='visualizou').length)}</span>`:''}</td>
-    <td style="font-family:monospace">${esc(a.codigo)}</td>
-    <td class="num" style="white-space:nowrap">${st==='assinado'?`<button class="btn sm pri" onclick="assBaixar('${a.id}',true)">PDF assinado</button>`:''}
-      ${st==='pendente'?`<button class="btn sm" onclick="assEnviar('${a.id}')">Enviar link</button>`:''}
-      <button class="btn sm" onclick="assDetalhes('${a.id}')">Detalhes</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="empty">Nenhuma solicitação de assinatura.</td></tr>'}
+  ${assGrupos(L) || '<tr><td colspan="6" class="empty">Nenhuma solicitação de assinatura.</td></tr>'}
   </tbody></table></div></div>`;
   let t; $('#asB').oninput=()=>{ clearTimeout(t); t=setTimeout(()=>{ ASSF.busca=$('#asB').value; VIEWS.p_assinaturas(); const n=$('#asB'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
 };
