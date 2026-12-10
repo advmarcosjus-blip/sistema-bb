@@ -4,7 +4,6 @@
 // sai em PDF separado, com seu próprio código de verificação e sua própria página de registro.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { PDFDocument, StandardFonts, rgb, degrees } from "npm:pdf-lib@1.17.1";
-import nodemailer from "npm:nodemailer@6.9.14";
 
 const URL_SB = Deno.env.get("SUPABASE_URL")!;
 const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -119,7 +118,7 @@ Deno.serve(async (req) => {
         pede_cpf: !!a.signatario_cpf, pede_nasc: !!a.signatario_nasc, pede_selfie: pedeSelfie, pede_doc: pedeDoc,
         pede_codigo: pedeCodigo, email_codigo: pedeCodigo ? mascEmail(a.signatario_email) : null,
         ancora: a.ancora || a.signatario_nome, codigo: lista[0]?.codigo || a.codigo, assinado_em: lista[0]?.assinado_em || a.assinado_em,
-        pdf: lista[0]?.pdf || null, docs: lista,
+        pdf: lista[0]?.pdf || null, docs: lista, versao: 2,
       });
     }
 
@@ -135,9 +134,10 @@ Deno.serve(async (req) => {
       const n = new Uint32Array(1); crypto.getRandomValues(n);
       const cod = String(n[0] % 1000000).padStart(6, "0");
       const agora = new Date();
-      const tx = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: MAIL_USER, pass: MAIL_PASS } });
       const titulos = pendentes.map((d) => d.titulo).join(", ");
       try {
+        const nodemailer = (await import("npm:nodemailer@6.9.14")).default;   // só carrega quando precisa enviar
+        const tx = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: MAIL_USER, pass: MAIL_PASS } });
         await tx.sendMail({
           from: `"${ESCRITORIO}" <${MAIL_USER}>`, to: a.signatario_email,
           subject: `Código para assinar: ${cod}`,

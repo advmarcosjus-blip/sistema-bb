@@ -21,8 +21,6 @@ main{max-width:860px;margin:0 auto;padding:16px}
 .card{background:#fff;border:1px solid var(--linha);border-radius:10px;padding:16px;margin-bottom:14px}
 h1{font-size:19px;margin:0 0 4px}
 .muted{color:var(--ink2);font-size:13.5px}
-.paginas canvas{width:100%;height:auto;display:block;margin:0 auto 10px;box-shadow:0 1px 6px rgba(0,0,0,.15);background:#fff}
-.paginas{max-height:70vh;overflow:auto;background:#e9ebee;padding:10px;border-radius:8px}
 label{display:block;margin-bottom:12px}
 label span{display:block;font-size:13px;color:var(--ink2);margin-bottom:4px}
 input[type=text],input[type=date],input[inputmode]{width:100%;padding:11px 12px;border:1px solid #c9ced6;border-radius:8px;font-size:16px}
@@ -47,10 +45,24 @@ button{font:inherit;border:0;border-radius:8px;padding:12px 18px;font-weight:600
 .erro{color:var(--bad);font-weight:600;margin:10px 0;min-height:1em}
 .okbox{text-align:center;padding:26px 16px}
 .okbox .ic{font-size:46px}
-.foto{display:flex;gap:12px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.foto{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.foto>div{flex:1;min-width:0}
+.foto img{flex:none}
 .foto img{width:84px;height:84px;object-fit:cover;border-radius:8px;border:1px solid var(--linha);background:#f4f5f7}
 .foto label.bt{display:inline-block;background:#e9ebee;border-radius:8px;padding:11px 16px;font-weight:600;cursor:pointer;margin:0}
 .foto input{display:none}
+.docs{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:12px}
+.doc{display:flex;gap:10px;align-items:center;text-align:left;background:#fff;border:1.5px solid #d5d9e0;border-radius:10px;padding:14px 12px;font-weight:600;color:var(--ink);width:100%}
+.doc:hover{border-color:var(--azul)}
+.doc .ic{font-size:26px;flex:none}
+.doc small{display:block;font-weight:400;color:var(--ink2);font-size:12.5px;margin-top:2px}
+.doc.lido small{color:var(--ok)}
+#leitor{position:fixed;inset:0;background:#e9ebee;z-index:50;display:flex;flex-direction:column}
+#leitor .topo{background:var(--azul);color:#fff;display:flex;align-items:center;gap:10px;padding:10px 12px}
+#leitor .topo b{flex:1;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#leitor .topo button{background:#fff;color:var(--azul);padding:9px 14px}
+#leitor .corpo{flex:1;overflow:auto;padding:12px}
+#leitor canvas{width:100%;max-width:860px;height:auto;display:block;margin:0 auto 10px;box-shadow:0 1px 6px rgba(0,0,0,.15);background:#fff}
 .lgpd{font-size:12px;color:var(--ink2);line-height:1.45}
 a.btn{display:inline-block;background:var(--azul);color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:600}
 </style>
@@ -68,32 +80,40 @@ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdn.jsdelivr.net/npm/pdfjs-dist@
 async function chamar(corpo){ const r=await fetch(FN,{method:'POST',headers:{'Content-Type':'application/json',apikey:KEY},body:JSON.stringify(Object.assign({token},corpo))}); const j=await r.json().catch(()=>({erro:'Falha de comunicação.'})); if(!r.ok||j.erro) throw new Error(j.erro||'Falha de comunicação.'); return j; }
 const norm=s=>String(s||'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
 let INFO=null, POSD=[], DOCS=[], TXT_BT='Assinar documento';   // posições da assinatura, por documento
+const PDFS=[], LIDOS=new Set();
+const pdfDe=i=>PDFS[i]||(PDFS[i]=pdfjsLib.getDocument({url:DOCS[i].pdf,isEvalSupported:false}).promise);
 
-async function renderPdf(url, box){
-  const pdf=await pdfjsLib.getDocument({url,isEvalSupported:false}).promise; const POS=[];
-  for(let i=1;i<=pdf.numPages;i++){
-    const pg=await pdf.getPage(i); const vp=pg.getViewport({scale:1.6});
-    const cv=document.createElement('canvas'); cv.width=vp.width; cv.height=vp.height; box.appendChild(cv);
-    await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
-    // procura o nome do cliente sozinho numa linha (bloco de assinatura) para posicionar a assinatura acima dele
-    if(INFO.ancora){
-      const tc=await pg.getTextContent(); const linhas={};
-      tc.items.forEach(it=>{ if(!it.str||!it.str.trim()) return; const y=Math.round(it.transform[5]); (linhas[y]=linhas[y]||[]).push(it); });
-      const larguraPag=pg.view[2]-pg.view[0];
-      Object.values(linhas).forEach(its=>{ its.sort((a,b)=>a.transform[4]-b.transform[4]); const txt=its.map(x=>x.str).join('');
-        if(norm(txt)===norm(INFO.ancora)){ const x0=its[0].transform[4], x1=Math.max(...its.map(x=>x.transform[4]+x.width)); const cx=(x0+x1)/2;
-          if(Math.abs(cx-(pg.view[0]+larguraPag/2))<larguraPag*0.3) POS.push({page:i-1,x:x0,y:its[0].transform[5],w:x1-x0,h:Math.max(...its.map(x=>x.height||10))}); } });
-    }
+// procura o nome do cliente sozinho numa linha (bloco de assinatura) para posicionar a assinatura acima dele
+async function posicoes(i){
+  const pdf=await pdfDe(i), POS=[]; if(!INFO.ancora) return POS;
+  for(let n=1;n<=pdf.numPages;n++){
+    const pg=await pdf.getPage(n); const tc=await pg.getTextContent(); const linhas={};
+    tc.items.forEach(it=>{ if(!it.str||!it.str.trim()) return; const y=Math.round(it.transform[5]); (linhas[y]=linhas[y]||[]).push(it); });
+    const larguraPag=pg.view[2]-pg.view[0];
+    Object.values(linhas).forEach(its=>{ its.sort((a,b)=>a.transform[4]-b.transform[4]); const txt=its.map(x=>x.str).join('');
+      if(norm(txt)===norm(INFO.ancora)){ const x0=its[0].transform[4], x1=Math.max(...its.map(x=>x.transform[4]+x.width)); const cx=(x0+x1)/2;
+        if(Math.abs(cx-(pg.view[0]+larguraPag/2))<larguraPag*0.3) POS.push({page:n-1,x:x0,y:its[0].transform[5],w:x1-x0,h:Math.max(...its.map(x=>x.height||10))}); } });
   }
   return POS;
+}
+// abre um documento em tela cheia para leitura
+async function lerDoc(i){
+  const el=document.createElement('div'); el.id='leitor';
+  el.innerHTML=`<div class="topo"><b>${esc(DOCS[i].titulo)}</b><button type="button" id="lFechar">Fechar ✕</button></div><div class="corpo"><div class="muted" style="text-align:center;padding:20px">Carregando documento...</div></div>`;
+  document.body.appendChild(el); document.body.style.overflow='hidden';
+  const fechar=()=>{ el.remove(); document.body.style.overflow=''; }; el.querySelector('#lFechar').onclick=fechar;
+  try{ const pdf=await pdfDe(i), box=el.querySelector('.corpo'); box.innerHTML='';
+    for(let n=1;n<=pdf.numPages;n++){ if(!el.isConnected) return; const pg=await pdf.getPage(n); const vp=pg.getViewport({scale:1.6});
+      const cv=document.createElement('canvas'); cv.width=vp.width; cv.height=vp.height; box.appendChild(cv); await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise; }
+    LIDOS.add(i); const b=document.querySelector(`.doc[data-i="${i}"]`); if(b){ b.classList.add('lido'); b.querySelector('small').textContent='✓ Lido · toque para ver de novo'; }
+  }catch(e){ el.querySelector('.corpo').innerHTML=`<div class="erro" style="text-align:center">Não foi possível abrir: ${esc(e.message)}</div>`; }
 }
 
 function telaAssinar(){
   $('#app').innerHTML=`
-  ${DOCS.length>1?`<div class="card"><h1>${DOCS.length} documentos para assinar</h1><div class="muted">Enviados por ${esc(INFO.escritorio)} para <b>${esc(INFO.signatario)}</b>. Leia todos abaixo antes de assinar. Você assina uma vez só e cada documento fica separado, com seu próprio registro de assinatura.</div>
-    <ol style="margin:10px 0 0;padding-left:20px">${DOCS.map((d,i)=>`<li><a href="#doc${i}" style="color:var(--azul)">${esc(d.titulo)}</a></li>`).join('')}</ol></div>`
-  :`<div class="card"><h1>${esc(DOCS[0].titulo)}</h1><div class="muted">Enviado por ${esc(INFO.escritorio)} para <b>${esc(INFO.signatario)}</b>. Leia o documento abaixo antes de assinar.</div></div>`}
-  ${DOCS.map((d,i)=>`<div class="card" style="padding:10px" id="doc${i}">${DOCS.length>1?`<h1 style="font-size:16px;margin:4px 4px 10px">${i+1}. ${esc(d.titulo)}</h1>`:''}<div class="paginas" data-i="${i}"></div></div>`).join('')}
+  <div class="card"><h1>${DOCS.length>1?`${DOCS.length} documentos para assinar`:'Documento para assinar'}</h1>
+    <div class="muted">Enviado${DOCS.length>1?'s':''} por ${esc(INFO.escritorio)} para <b>${esc(INFO.signatario)}</b>. Toque em ${DOCS.length>1?'cada documento':'o documento'} para ler antes de assinar.${DOCS.length>1?' Você assina uma vez só e cada documento fica separado, com seu próprio registro de assinatura.':''}</div>
+    <div class="docs">${DOCS.map((d,i)=>`<button type="button" class="doc" data-i="${i}"><span class="ic">📄</span><span>${esc(d.titulo)}<small>Toque para ler</small></span></button>`).join('')}</div></div>
   <div class="card"><h1 style="font-size:17px">Assinar</h1>
     <label><span>Seu nome completo</span><input type="text" id="nome" autocomplete="name"></label>
     ${INFO.pede_cpf?`<label><span>Seu CPF</span><input id="cpf" inputmode="numeric" autocomplete="off" placeholder="000.000.000-00"></label>`:''}
@@ -195,12 +215,15 @@ function telaFim(docs, ja){
 (async()=>{
   try{
     INFO=await chamar({acao:'abrir'});
-    DOCS=(INFO.docs&&INFO.docs.length)?INFO.docs:[{titulo:INFO.titulo,pdf:INFO.pdf,codigo:INFO.codigo,status:INFO.status}];
+    // servidor desatualizado: não pede selfie/foto nem separa os documentos; melhor parar do que assinar errado
+    if(!Array.isArray(INFO.docs)){ $('#app').innerHTML=`<div class="card okbox"><div class="ic">⚠️</div><h1>Assinatura temporariamente indisponível</h1><p class="muted">O sistema de assinatura do escritório está sendo atualizado. Tente de novo mais tarde ou fale com o escritório.</p></div>`; return; }
+    DOCS=INFO.docs.length?INFO.docs:[{titulo:INFO.titulo,pdf:INFO.pdf,codigo:INFO.codigo,status:INFO.status}];
     TXT_BT=DOCS.length>1?`Assinar os ${DOCS.length} documentos`:'Assinar documento';
     if(INFO.status==='assinado') return telaFim(DOCS.filter(d=>d.status==='assinado'), true);
     if(INFO.status!=='pendente'){ $('#app').innerHTML=`<div class="card okbox"><div class="ic">⚠️</div><h1>${INFO.status==='expirado'?'Este link expirou':'Esta solicitação foi cancelada'}</h1><p class="muted">Fale com o escritório para receber um novo link.</p></div>`; return; }
-    telaAssinar(); const b=$('#assinar'); b.disabled=true; b.textContent=DOCS.length>1?'Carregando documentos...':'Carregando documento...';
-    try{ for(let i=0;i<DOCS.length;i++) POSD[i]=await renderPdf(DOCS[i].pdf, document.querySelector(`.paginas[data-i="${i}"]`)); } finally { b.disabled=false; b.textContent=TXT_BT; }
+    telaAssinar(); document.querySelectorAll('.doc').forEach(b=>b.onclick=()=>lerDoc(Number(b.dataset.i)));
+    const b=$('#assinar'); b.disabled=true; b.textContent=DOCS.length>1?'Preparando documentos...':'Preparando documento...';
+    try{ for(let i=0;i<DOCS.length;i++) POSD[i]=await posicoes(i); } finally { b.disabled=false; b.textContent=TXT_BT; }
   }catch(e){ $('#app').innerHTML=`<div class="card okbox"><div class="ic">⚠️</div><h1>Não foi possível abrir</h1><p class="muted">${esc(e.message)}</p></div>`; }
 })();
 </script>
