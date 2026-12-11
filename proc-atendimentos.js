@@ -10,6 +10,34 @@ const AREAS_AT = ['Previdenciário','Trabalhista','Família','Cível','Consumido
 const MOTIVOS_AT = ['Achou caro','Escolheu outro advogado','Desistiu','Caso sem viabilidade','Não respondeu mais','Outro'];
 const AT = {per:'12m', aba:'aberto', busca:'', origem:'', area:''};
 const abertoAt = a => !['fechou','perdido'].includes(a.etapa);
+// honorários: fixo (pró-labore), êxito (percentual sobre o proveito) ou misto (os dois)
+const TIPOS_HON = {fixo:'Fixo (pró-labore)', exito:'Só êxito', misto:'Misto (pró-labore + êxito)'};
+const tipoHon = a => a.tipo_honorario || 'fixo';
+const temFixo = a => tipoHon(a)!=='exito', temExito = a => tipoHon(a)!=='fixo';
+const fixoAt = a => temFixo(a) ? Number(a.etapa==='fechou' ? (a.valor_fechado ?? a.valor_proposto) : a.valor_proposto)||0 : 0;
+const exitoEstAt = a => temExito(a) ? Number(a.exito_estimado)||0 : 0;
+const pctTxt = v => String(Number(v)).replace('.',',')+'%';
+function honTxt(a){
+  const f=fixoAt(a), p=temExito(a)&&a.exito_pct?pctTxt(a.exito_pct)+' de êxito':(temExito(a)?'êxito':''), e=exitoEstAt(a);
+  const partes=[f?brl(f):'', p].filter(Boolean); if(!partes.length) return '';
+  return partes.join(' + ')+(e?` <span class="muted" style="font-weight:400;font-size:12px">(êxito ≈ ${brl(e)})</span>`:'');
+}
+// campos de honorários (usados no cadastro e no "Fechou")
+function camposHon(a, fechou){
+  const t=tipoHon(a), vf=fechou ? (a.valor_fechado ?? a.valor_proposto ?? '') : (a.valor_proposto ?? '');
+  return `<div class="grid g2" style="gap:0 12px">
+    <label class="f"><span>Tipo de honorários</span><select id="hTipo">${Object.entries(TIPOS_HON).map(([k,v])=>`<option value="${k}" ${t===k?'selected':''}>${v}</option>`).join('')}</select></label>
+    <label class="f" id="wHFix"><span>${fechou?'Pró-labore fechado':'Pró-labore proposto'} (R$)</span><input id="hFix" type="number" step="0.01" min="0" value="${vf}"></label>
+    <label class="f" id="wHPct"><span>Percentual de êxito (%)</span><input id="hPct" type="number" step="0.5" min="0" max="100" value="${a.exito_pct??''}" placeholder="Ex.: 30"></label>
+    <label class="f" id="wHEst"><span>Êxito estimado (R$)</span><input id="hEst" type="number" step="0.01" min="0" value="${a.exito_estimado??''}" placeholder="Quanto deve render, se ganhar"></label>
+  </div>`;
+}
+function ligaHon(){ const aj=()=>{ const t=$('#hTipo').value; $('#wHFix').style.display=t==='exito'?'none':''; $('#wHPct').style.display=$('#wHEst').style.display=t==='fixo'?'none':''; }; $('#hTipo').onchange=aj; aj(); }
+function lerHon(fechou){
+  const n=x=>$(x).value===''?null:Number($(x).value), t=$('#hTipo').value, row={tipo_honorario:t, exito_pct:t==='fixo'?null:n('#hPct'), exito_estimado:t==='fixo'?null:n('#hEst')};
+  if(fechou) row.valor_fechado=t==='exito'?null:n('#hFix'); else row.valor_proposto=t==='exito'?null:n('#hFix');
+  return row;
+}
 
 window.carregarAtendimentos = () => pode('clientes','ver')
   ? sb.from('atendimentos').select('*').order('data',{ascending:false}).then(r=>{ S.atendimentos = r.error ? null : r.data; })
@@ -25,13 +53,13 @@ const fmtPct = v => String(v).replace('.',',')+'%';
 /* tabela de conversão agrupada por um campo (origem ou área) */
 function tabelaConvAt(L, campo, titulo){
   const g={}; L.forEach(a=>{ const k=a[campo]||'Não informado'; (g[k]=g[k]||[]).push(a); });
-  const linhas=Object.entries(g).map(([k,v])=>({k, n:v.length, f:v.filter(a=>a.etapa==='fechou').length, val:v.filter(a=>a.etapa==='fechou').reduce((s,a)=>s+Number(a.valor_fechado||a.valor_proposto||0),0)}))
+  const linhas=Object.entries(g).map(([k,v])=>({k, n:v.length, f:v.filter(a=>a.etapa==='fechou').length, val:v.filter(a=>a.etapa==='fechou').reduce((s,a)=>s+fixoAt(a),0), ex:v.filter(a=>a.etapa==='fechou'&&temExito(a)).length}))
     .sort((a,b)=>b.n-a.n || b.f-a.f);
   const fin=verFin();
   return `<div class="card"><h3>${titulo}</h3>${linhas.length?`<table><thead><tr><th>${campo==='origem'?'Origem':'Área'}</th><th class="num">Atendimentos</th><th class="num">Fecharam</th><th class="num">Conversão</th>${fin?'<th class="num">Honorários</th>':''}</tr></thead><tbody>
     ${linhas.map(l=>{ const p=pctAt(l.f,l.n); return `<tr><td>${esc(l.k)}</td><td class="num">${l.n}</td><td class="num">${l.f}</td>
       <td class="num"><span style="display:inline-flex;align-items:center;gap:8px"><span style="display:inline-block;width:60px;height:6px;border-radius:3px;background:var(--line);overflow:hidden"><span style="display:block;height:100%;width:${p}%;background:var(--ok)"></span></span><b>${fmtPct(p)}</b></span></td>
-      ${fin?`<td class="num">${l.val?brl(l.val):'—'}</td>`:''}</tr>`; }).join('')}
+      ${fin?`<td class="num" style="white-space:nowrap">${l.val?brl(l.val):(l.ex?'':'—')}${l.ex?`${l.val?'<br>':''}<span class="muted" style="font-size:12px">+ ${l.ex} com êxito</span>`:''}</td>`:''}</tr>`; }).join('')}
   </tbody></table>`:'<div class="empty">Sem atendimentos no período.</div>'}</div>`;
 }
 
@@ -42,7 +70,7 @@ VIEWS.p_atendimentos = () => {
   const T=S.atendimentos||[], ini=inicioPerAt(), fin=verFin(), h=hoje();
   const P=T.filter(a=>a.data>=ini);
   const fech=P.filter(a=>a.etapa==='fechou'), perd=P.filter(a=>a.etapa==='perdido'), abertos=P.filter(abertoAt);
-  const valF=fech.reduce((s,a)=>s+Number(a.valor_fechado||a.valor_proposto||0),0);
+  const valF=fech.reduce((s,a)=>s+fixoAt(a),0), comFixo=fech.filter(a=>temFixo(a)&&fixoAt(a)), comEx=fech.filter(temExito), estEx=comEx.reduce((s,a)=>s+exitoEstAt(a),0);
   const conv=pctAt(fech.length,P.length), convDec=pctAt(fech.length,fech.length+perd.length);
   // funil: quantos chegaram a cada etapa (quem fechou passou por todas; quem não fechou conta até onde a etapa anterior foi registrada)
   const ord=['novo','atendido','proposta','fechou'], nivel=a=>a.etapa==='perdido' ? ord.indexOf(a.etapa_ant||'novo') : ord.indexOf(a.etapa);
@@ -59,7 +87,7 @@ VIEWS.p_atendimentos = () => {
     <div class="card kpi">${kpiHtml('Atendimentos',P.length,`${abertos.length} em aberto`)}</div>
     <div class="card kpi">${kpiHtml('Fecharam contrato',fech.length,`${perd.length} não fecharam`,fech.length?'pos':'')}</div>
     <div class="card kpi">${kpiHtml('Taxa de conversão',fmtPct(conv),`${fech.length} de ${P.length} atendimentos`+(perd.length?` · ${fmtPct(convDec)} dos já decididos`:''),conv?'pos':'')}</div>
-    <div class="card kpi">${fin?kpiHtml('Honorários fechados',brl(valF),fech.length?'ticket médio '+brl(valF/fech.length):'nenhum contrato no período'):kpiHtml('Em aberto',abertos.length,'aguardando decisão')}</div>
+    <div class="card kpi">${fin?kpiHtml('Honorários fechados',brl(valF),!fech.length?'nenhum contrato no período':[comFixo.length?'pró-labore · ticket médio '+brl(valF/comFixo.length):'', comEx.length?`+ ${comEx.length} contrato(s) com êxito${estEx?' (≈ '+brl(estEx)+' estimado)':''}`:''].filter(Boolean).join('<br>')):kpiHtml('Em aberto',abertos.length,'aguardando decisão')}</div>
   </div>
   <div class="grid g3" style="margin-bottom:14px">
     <div class="card"><h3>Funil</h3>${funil.map(([k,n],i)=>{ const w=P.length?Math.max(4,n*100/P.length):0; return `<div style="margin:0 0 10px"><div class="row" style="font-size:13px"><span class="grow">${ETAPAS_AT[k]}</span><b>${n}</b>${i?`<span class="muted" style="font-size:12px;width:52px;text-align:right">${fmtPct(pctAt(n,funil[i-1][1]))}</span>`:'<span style="width:52px"></span>'}</div>
@@ -84,12 +112,12 @@ VIEWS.p_atendimentos = () => {
     if(AT.origem) L=L.filter(a=>a.origem===AT.origem); if(AT.area) L=L.filter(a=>a.area===AT.area);
     if(AT.busca) L=L.filter(a=>buscaOk([a.nome,a.telefone,a.email,a.assunto,a.origem,a.area,a.obs].join(' '),AT.busca));
     $('#atN').textContent=L.length+' atendimento(s)'+(AT.aba==='aberto'?' (todos os períodos)':'');
-    $('#atLista').innerHTML = L.map(a=>{ const prox={novo:'atendido',atendido:'proposta'}[a.etapa], valor=a.etapa==='fechou'?(a.valor_fechado||a.valor_proposto):a.valor_proposto;
+    $('#atLista').innerHTML = L.map(a=>{ const prox={novo:'atendido',atendido:'proposta'}[a.etapa], valor=honTxt(a);
       const cli=a.cliente_id?byId(S.clientes,a.cliente_id):null;
       return `<div class="list-item"><span class="pill ${ETAPA_COR[a.etapa]||'neu'}" style="min-width:108px;text-align:center">${ETAPAS_AT[a.etapa]||a.etapa}</span>
         <span class="grow" style="cursor:pointer;min-width:0" onclick="formAtendimento('${a.id}')"><b>${esc(a.nome)}</b>${a.area?` <span class="pill neu">${esc(a.area)}</span>`:''}${cli?` <span class="pill ok" title="Cadastrado como cliente">✔ cliente</span>`:''}<br>
           <span class="muted" style="font-size:12.5px">${fdata(a.data)}${a.origem?' · '+esc(a.origem):''}${a.telefone?' · '+esc(a.telefone):''}${a.assunto?' · '+esc(a.assunto):''}${a.etapa==='perdido'&&a.motivo_perda?' · '+esc(a.motivo_perda):''}${abertoAt(a)&&a.retorno?` · retorno ${fdata(a.retorno)}`:''}</span></span>
-        ${fin&&valor?`<b style="white-space:nowrap">${brl(valor)}</b>`:''}
+        ${fin&&valor?`<b style="white-space:nowrap">${valor}</b>`:''}
         ${pode('clientes','editar')&&abertoAt(a)?`${prox?`<button class="btn sm" onclick="etapaAt('${a.id}','${prox}')" title="Avançar para: ${ETAPAS_AT[prox]}">→ ${ETAPAS_AT[prox]}</button>`:''}<button class="btn sm" style="color:var(--ok)" onclick="fecharAt('${a.id}')">Fechou</button><button class="btn sm" onclick="perderAt('${a.id}')">Não fechou</button>`:''}
         ${pode('clientes','editar')&&a.etapa==='fechou'&&!cli?`<button class="btn sm" onclick="cadastrarCliAt('${a.id}')">Cadastrar cliente</button>`:''}
       </div>`; }).join('') || '<div class="empty">Nenhum atendimento aqui.</div>';
@@ -114,13 +142,14 @@ window.etapaAt = async (id, etapa) => { await salvarAt(id,{etapa}); toast('Etapa
 window.fecharAt = id => {
   const a=byId(S.atendimentos,id);
   abrirModal(`<h3>Fechou contrato · ${esc(a.nome)}</h3>
-    ${verFin()?`<label class="f"><span>Valor dos honorários fechados (R$)</span><input id="afV" type="number" step="0.01" min="0" value="${a.valor_fechado??a.valor_proposto??''}" placeholder="Opcional"></label>`:''}
+    ${verFin()?camposHon(a,true):''}
     <label class="f"><span>Data do fechamento</span><input id="afD" type="date" value="${hoje()}"></label>
     ${!a.cliente_id?`<label class="chk"><input type="checkbox" id="afC" checked> Cadastrar como cliente agora</label>`:''}
     <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="afOk">Salvar</button></div>`);
+  if($('#hTipo')) ligaHon();
   $('#afOk').onclick=async()=>{
     const row={etapa:'fechou', fechado_em:$('#afD').value||hoje()};
-    if($('#afV')) row.valor_fechado=$('#afV').value===''?null:Number($('#afV').value);
+    if($('#hTipo')) Object.assign(row,lerHon(true));
     const cad=$('#afC')?.checked;
     await salvarAt(id,row); fecharModal(); toast('Contrato fechado! 🎉');
     if(cad) cadastrarCliAt(id); else render();
@@ -168,14 +197,15 @@ window.formAtendimento = id => {
     <label class="f"><span>Etapa</span><select id="aEt">${Object.entries(ETAPAS_AT).map(([k,t])=>`<option value="${k}" ${a.etapa===k?'selected':''}>${t}</option>`).join('')}</select></label>
     <label class="f" id="wRet"><span>Retorno (próximo contato)</span><input id="aRet" type="date" value="${a.retorno||''}"></label>
     <label class="f" id="wMot"><span>Motivo de não ter fechado</span><select id="aMot"><option value=""></option>${lista(MOTIVOS_AT,'motivo_perda').map(m=>`<option ${a.motivo_perda===m?'selected':''}>${esc(m)}</option>`).join('')}</select></label>
-    ${verFin()?`<label class="f"><span>Honorários propostos (R$)</span><input id="aVP" type="number" step="0.01" min="0" value="${a.valor_proposto??''}"></label>
-    <label class="f" id="wVF"><span>Honorários fechados (R$)</span><input id="aVF" type="number" step="0.01" min="0" value="${a.valor_fechado??''}"></label>`:''}
+    ${verFin()?`<label class="f" id="wVF"><span>Pró-labore fechado (R$)</span><input id="aVF" type="number" step="0.01" min="0" value="${a.valor_fechado??''}"></label>`:''}
     <label class="f" id="wCli"><span>Cliente cadastrado</span><select id="aCli"><option value="">— nenhum —</option>${S.clientes.filter(c=>c.ativo!==false||c.id===a.cliente_id).map(c=>`<option value="${c.id}" ${a.cliente_id===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label>
   </div>
+  ${verFin()?camposHon(a,false):''}
   <label class="f"><span>Observações</span><textarea id="aObs" rows="3">${esc(a.obs||'')}</textarea></label>
   <div class="err" id="aErr"></div>
   <div class="modal-actions">${id&&pode('clientes','excluir')?'<button class="btn danger" id="aDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">${ed?'Cancelar':'Fechar'}</button>${ed?'<button class="btn pri" id="aOk">Salvar</button>':''}</div>`);
-  const ajusta=()=>{ const e=$('#aEt').value; $('#wMot').style.display=e==='perdido'?'':'none'; $('#wRet').style.display=['fechou','perdido'].includes(e)?'none':''; if($('#wVF')) $('#wVF').style.display=e==='fechou'?'':'none'; $('#wCli').style.display=e==='fechou'||a.cliente_id?'':'none'; };
+  const ajusta=()=>{ const e=$('#aEt').value; $('#wMot').style.display=e==='perdido'?'':'none'; $('#wRet').style.display=['fechou','perdido'].includes(e)?'none':''; if($('#wVF')) $('#wVF').style.display=e==='fechou'&&$('#hTipo').value!=='exito'?'':'none'; $('#wCli').style.display=e==='fechou'||a.cliente_id?'':'none'; };
+  if($('#hTipo')){ ligaHon(); $('#hTipo').addEventListener('change',ajusta); }
   $('#aEt').onchange=ajusta; ajusta(); setTimeout(()=>$('#aNome').focus(),50);
   if(!ed) return;
   $('#aOk').onclick=async()=>{
@@ -183,7 +213,7 @@ window.formAtendimento = id => {
     const row={nome:$('#aNome').value.trim(), data:$('#aData').value||hoje(), telefone:$('#aTel').value.trim()||null, email:$('#aEmail').value.trim()||null,
       origem:$('#aOrig').value.trim()||null, area:$('#aArea').value.trim()||null, assunto:$('#aAss').value.trim()||null, etapa:$('#aEt').value,
       retorno:$('#aRet').value||null, motivo_perda:$('#aEt').value==='perdido'?($('#aMot').value||null):null, cliente_id:$('#aCli').value||null, obs:$('#aObs').value.trim()||null};
-    if($('#aVP')){ row.valor_proposto=num('#aVP'); row.valor_fechado=row.etapa==='fechou'?num('#aVF'):null; }
+    if($('#hTipo')){ Object.assign(row,lerHon(false)); row.valor_fechado=row.etapa==='fechou'&&row.tipo_honorario!=='exito'?num('#aVF'):null; }
     if(!row.nome){ $('#aErr').textContent='Informe o nome.'; return; }
     if(row.etapa==='perdido' && a.etapa!=='perdido') row.etapa_ant=a.etapa==='fechou'?'proposta':a.etapa;
     if(id){ await salvarAt(id,row); }
