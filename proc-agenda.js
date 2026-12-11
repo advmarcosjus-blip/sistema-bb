@@ -1,20 +1,63 @@
 /* =====================================================================
    AGENDA (lista, dia, semana, mês)
    ===================================================================== */
-const COR_EV = {prazo:'#d4a017', audiencia:'#c62828', impulso:'#b26b00', reuniao:'#1f5f8b', diligencia:'#00897b', outro:'#5f6670'};
+const COR_EV = {prazo:'#d4a017', audiencia:'#c62828', impulso:'#b26b00', reuniao:'#1f5f8b', diligencia:'#00897b', outro:'#5f6670', google:'#4285f4'};
+/* ---------- Google Agenda (só leitura): eventos lidos pelo servidor a partir do endereço secreto iCal ---------- */
+const GOOG = {ev:[], em:0, erro:'', nome:'', carregando:false};
+const googleUrl = () => (window.lerPref && lerPref('google_ics')) || '';
+async function carregarGoogle(forcar){
+  const url=googleUrl(); if(!url){ GOOG.ev=[]; GOOG.erro=''; return; }
+  if(GOOG.carregando || (!forcar && Date.now()-GOOG.em < 10*60*1000)) return;
+  GOOG.carregando=true;
+  try{ const { data:{session} } = await sb.auth.getSession();
+    const r=await fetch(SUPABASE_URL+'/functions/v1/google-agenda',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?.access_token||''),apikey:SUPABASE_ANON_JWT},body:JSON.stringify({url})});
+    const j=await r.json().catch(()=>({erro:r.status===404?'A função "google-agenda" ainda não foi publicada no Supabase.':'Falha de comunicação.'}));
+    if(!r.ok||j.erro) throw new Error(j.erro||('Erro '+r.status));
+    GOOG.ev=(j.eventos||[]).map((e,i)=>({...e, id:'g'+i, google:true, tipo:'google', descricao:e.descricao||''})); GOOG.nome=j.nome||''; GOOG.erro=''; GOOG.em=Date.now();
+  }catch(e){ GOOG.erro=e.message||String(e); GOOG.em=Date.now(); }
+  finally{ GOOG.carregando=false; if(S.view==='p_agenda') VIEWS.p_agenda(); }
+}
+setInterval(()=>{ if(S.view==='p_agenda' && googleUrl() && !document.hidden) carregarGoogle(); }, 5*60*1000);
+const txtGoogle = s => String(s||'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,'').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#39;/g,"'");
+window.verGoogle = id => { const e=GOOG.ev.find(x=>x.id===id); if(!e) return;
+  abrirModal(`<h3>${esc(e.titulo)}</h3><p><span class="pill" style="background:#4285f422;color:#1a56c4;border:1px solid #4285f466">Google Agenda</span></p>
+    <p>${DIAS_SEM[new Date(e.data+'T12:00').getDay()]}, ${fdata(e.data)}${e.hora?` · ${e.hora}${e.hora_fim?' às '+e.hora_fim:''}`:' · dia todo'}${e.local?`<br><span class="muted">📍 ${esc(e.local)}</span>`:''}</p>
+    ${e.descricao?`<div class="card" style="white-space:pre-line;font-size:13.5px;background:#f8fafc;max-height:40vh;overflow:auto">${esc(txtGoogle(e.descricao))}</div>`:''}
+    <p class="muted" style="font-size:12.5px">Evento do Google Agenda: para mudar ou apagar, use o próprio Google Agenda. Aqui ele aparece só para consulta.</p>
+    <div class="modal-actions"><button class="btn" onclick="fecharModal()">Fechar</button></div>`); };
+window.cfgGoogle = () => { const url=googleUrl();
+  abrirModal(`<h3>Google Agenda</h3>
+    <p class="muted" style="margin-top:0;font-size:13px">Os eventos do seu Google Agenda aparecem aqui na Agenda, em azul, só para consulta. Eles são atualizados a cada poucos minutos. Mudanças feitas no Google podem levar algum tempo para aparecer.</p>
+    <ol style="font-size:13px;padding-left:18px;margin:0 0 12px;line-height:1.55">
+      <li>No computador, abra o Google Agenda › ⚙ Configurações.</li>
+      <li>À esquerda, em <b>Configurações das minhas agendas</b>, clique na agenda que quer trazer.</li>
+      <li>Desça até <b>Integrar agenda</b> e copie o <b>Endereço secreto no formato iCal</b> (termina em <i>basic.ics</i>).</li>
+      <li>Cole abaixo e salve.</li></ol>
+    <label class="f"><span>Endereço secreto no formato iCal</span><input id="gUrl" type="password" autocomplete="off" value="${esc(url)}" placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"></label>
+    <p class="muted" style="font-size:12px;margin-top:-4px">Esse link dá acesso de leitura à agenda: não compartilhe. Fica guardado só no seu usuário.${url?' Se ele vazar, gere outro no Google (botão "Redefinir") e cole o novo aqui.':''}</p>
+    ${url?`<p style="font-size:13px">${GOOG.erro?`<span class="neg">⚠ ${esc(GOOG.erro)}</span>`:GOOG.em?`✅ Conectado${GOOG.nome?' a "'+esc(GOOG.nome)+'"':''}: ${GOOG.ev.length} evento(s) lidos · atualizado às ${new Date(GOOG.em).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}`:'Ainda não lido.'}</p>`:''}
+    <div class="err" id="gErr"></div>
+    <div class="modal-actions">${url?'<button class="btn danger" id="gDel" style="margin-right:auto">Desconectar</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="gOk">Salvar e ler agora</button></div>`, {medio:true});
+  $('#gOk').onclick=async()=>{ const u=$('#gUrl').value.trim();
+    if(!/^https:\/\/calendar\.google\.com\/calendar\/ical\/.+\.ics$/.test(u)){ $('#gErr').textContent='Cole o "Endereço secreto no formato iCal" do Google Agenda (começa com https://calendar.google.com/calendar/ical/ e termina em .ics).'; return; }
+    const b=$('#gOk'); b.disabled=true; b.textContent='Lendo...'; await salvarPref('google_ics',u); GOOG.em=0; await carregarGoogle(true);
+    if(GOOG.erro){ b.disabled=false; b.textContent='Salvar e ler agora'; $('#gErr').textContent=GOOG.erro; return; }
+    fecharModal(); toast(`Google Agenda conectado: ${GOOG.ev.length} evento(s).`); };
+  if($('#gDel')) $('#gDel').onclick=async()=>{ await salvarPref('google_ics',''); GOOG.ev=[]; GOOG.erro=''; GOOG.em=0; fecharModal(); toast('Google Agenda desconectado.'); VIEWS.p_agenda(); };
+};
 const DIAS_SEM = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
 const MESES_N = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
 const AG_KEY = matchMedia('(max-width:700px)').matches ? 'fbb_ag_modo_m' : 'fbb_ag_modo';
 Object.assign(AG, {modo: lsGet(AG_KEY, AG_KEY==='fbb_ag_modo_m'?'lista':'mes'), ref: hoje(), busca:'', proc:''}, AG);
 function agEventos(){
-  let E=S.eventos.slice(); if(AG.tipo) E=E.filter(e=>e.tipo===AG.tipo);
+  let E=S.eventos.concat(AG.proc?[]:GOOG.ev); if(AG.tipo) E=E.filter(e=>e.tipo===AG.tipo);
   if(!AG.concluidos) E=E.filter(e=>!e.concluido);
   if(AG.proc) E=E.filter(e=>e.processo_id===AG.proc || e.cliente_id===AG.proc);
   if(AG.busca){ const b=AG.busca.toLowerCase(); E=E.filter(e=>{ const p=byId(S.processos,e.processo_id); return (e.titulo+' '+textoPuro(e.descricao)+' '+(e.local||'')+' '+(p?.numero||'')+' '+nomeCli(e.cliente_id||p?.cliente_id)).toLowerCase().includes(b); }); }
   return E.sort((a,b)=>(a.data+(a.hora||'')).localeCompare(b.data+(b.hora||'')));
 }
-const chipEv = e => { const c=COR_EV[e.tipo]||'#5f6670', atras=!e.concluido&&e.data<hoje();
-  return `<div onclick="event.stopPropagation();${pode('agenda','editar')?`formEvento('${e.id}')`:''}" title="${esc(e.titulo)}" style="cursor:pointer;font-size:11.5px;line-height:1.3;padding:2px 5px;margin-top:2px;border-radius:4px;background:${c}22;border-left:3px solid ${c};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${e.concluido?'text-decoration:line-through;opacity:.6':''}">${atras?'<b style="color:#c62828">⚠</b> ':''}${e.hora?'<b>'+e.hora.slice(0,5)+'</b> ':''}${esc(e.titulo)}</div>`; };
+const chipEv = e => { const c=COR_EV[e.tipo]||'#5f6670', atras=!e.google&&!e.concluido&&e.data<hoje();
+  return `<div onclick="event.stopPropagation();${e.google?`verGoogle('${e.id}')`:pode('agenda','editar')?`formEvento('${e.id}')`:''}" title="${esc(e.titulo)}" style="cursor:pointer;font-size:11.5px;line-height:1.3;padding:2px 5px;margin-top:2px;border-radius:4px;background:${c}22;border-left:3px solid ${c};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;${e.concluido?'text-decoration:line-through;opacity:.6':''}">${atras?'<b style="color:#c62828">⚠</b> ':''}${e.hora?'<b>'+e.hora.slice(0,5)+'</b> ':''}${esc(e.titulo)}</div>`; };
 const inicioSemana = iso => { const d=new Date(iso+'T12:00'); d.setDate(d.getDate()-d.getDay()); return isoDe(d); };
 window.agNav = dir => { const d=new Date(AG.ref+'T12:00');
   if(dir===0) AG.ref=hoje(); else if(AG.modo==='mes'){ d.setDate(1); d.setMonth(d.getMonth()+dir); AG.ref=isoDe(d); } else { d.setDate(d.getDate()+dir*(AG.modo==='semana'?7:1)); AG.ref=isoDe(d); }
@@ -28,6 +71,7 @@ const marcaDia = (iso, curto) => { const f=window.nomeFeriado?nomeFeriado(iso):'
   if(window.ehRecesso && ehRecesso(iso)) return `<div title="Recesso forense de 20/12 a 20/01: prazos suspensos" style="font-size:10.5px;color:#6b7280;background:#f1f5f9;border-radius:4px;padding:1px 5px;margin:2px 0;white-space:nowrap">${curto?'recesso':'Recesso forense · prazos suspensos'}</div>`;
   return ''; };
 VIEWS.p_agenda = () => {
+  if(googleUrl() && !GOOG.em) carregarGoogle();
   const E=agEventos(), h=hoje(), ref=new Date(AG.ref+'T12:00');
   let titulo='', corpo='';
   const porDia = iso => E.filter(e=>e.data===iso);
@@ -54,7 +98,7 @@ VIEWS.p_agenda = () => {
       ${pode('agenda','editar')?`<div style="margin-top:10px"><button class="btn sm pri" onclick="agNovo('${AG.ref}')">+ Compromisso neste dia</button></div>`:''}</div>`;
   } else {
     const pend=E.filter(e=>!e.concluido);
-    const grupos=[['Atrasados',pend.filter(e=>e.data<h),'late'],['Hoje',pend.filter(e=>e.data===h),''],['Próximos 7 dias',pend.filter(e=>e.data>h&&diasEntre(h,e.data)<=7),''],['Mais adiante',pend.filter(e=>diasEntre(h,e.data)>7),'']];
+    const grupos=[['Atrasados',pend.filter(e=>e.data<h&&!e.google),'late'],['Hoje',pend.filter(e=>e.data===h),''],['Próximos 7 dias',pend.filter(e=>e.data>h&&diasEntre(h,e.data)<=7),''],['Mais adiante',pend.filter(e=>diasEntre(h,e.data)>7),'']];
     const conc=E.filter(e=>e.concluido).sort((a,b)=>b.data.localeCompare(a.data));
     titulo='Lista';
     corpo = grupos.map(([t,arr,cls])=>arr.length?`<div class="card" style="margin-bottom:14px;${cls?'border-color:#f3c1c1':''}"><h3 class="${cls?'neg':''}">${t} (${arr.length})</h3>${arr.map(itemEvento).join('')}</div>`:'').join('') || '<div class="card empty">Nenhum compromisso pendente.</div>';
@@ -67,9 +111,9 @@ VIEWS.p_agenda = () => {
     ${AG.modo!=='lista'?`<button class="btn" onclick="agNav(0)">Hoje</button><button class="btn" onclick="agNav(-1)">‹</button><button class="btn" onclick="agNav(1)">›</button>`:''}
     <b style="font-size:15px">${esc(titulo)}</b><span class="grow"></span>
     <input id="agB" placeholder="Buscar na agenda..." value="${esc(AG.busca)}" style="min-width:200px">
-    <button class="btn" onclick="cfgLembretes()" title="E-mail, notificação no celular/computador e WhatsApp">🔔 Lembretes</button><button class="btn" onclick="exportarIcs()" title="Arquivo para importar no Google Agenda, Outlook ou celular">Exportar para Google / Outlook</button></div>
+    <button class="btn" onclick="cfgLembretes()" title="E-mail, notificação no celular/computador e WhatsApp">🔔 Lembretes</button><button class="btn" onclick="cfgGoogle()" title="Mostrar aqui os eventos do seu Google Agenda">${googleUrl()?(GOOG.erro?'⚠ ':'')+'Google Agenda':'Conectar Google Agenda'}</button><button class="btn" onclick="exportarIcs()" title="Arquivo para importar no Google Agenda, Outlook ou celular">Exportar para Google / Outlook</button></div>
   ${caixaFiltros('agenda', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
-    <div class="seg"><button class="${!AG.tipo?'on':''}" onclick="AG.tipo='';VIEWS.p_agenda()">Tudo</button>${Object.entries(TIPOS_EV).map(([k,v])=>`<button class="${AG.tipo===k?'on':''}" onclick="AG.tipo='${k}';VIEWS.p_agenda()"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COR_EV[k]};margin-right:4px"></span>${esc(v)}</button>`).join('')}</div>
+    <div class="seg"><button class="${!AG.tipo?'on':''}" onclick="AG.tipo='';VIEWS.p_agenda()">Tudo</button>${Object.entries(TIPOS_EV).concat(GOOG.ev.length?[['google','Google']]:[]).map(([k,v])=>`<button class="${AG.tipo===k?'on':''}" onclick="AG.tipo='${k}';VIEWS.p_agenda()"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COR_EV[k]};margin-right:4px"></span>${esc(v)}</button>`).join('')}</div>
     <select id="agP"><option value="">Todos os processos</option>${procs.map(p=>`<option value="${p.id}" ${AG.proc===p.id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.numero||p.acao||'')}</option>`).join('')}</select>
     <label class="chk" style="margin:0"><input type="checkbox" ${AG.concluidos?'checked':''} onchange="AG.concluidos=this.checked;VIEWS.p_agenda()"> Mostrar concluídos</label></div></div>`, nF)}
   ${corpo}`;
@@ -85,7 +129,7 @@ function googleLink(e){
   return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(e.titulo)+'&dates='+dates+'&ctz=America/Sao_Paulo&details='+encodeURIComponent(det)+(e.local?'&location='+encodeURIComponent(e.local):'');
 }
 window.exportarIcs = () => {
-  const E=agEventos().filter(e=>!e.concluido); if(!E.length){ toast('Nada para exportar com esses filtros.'); return; }
+  const E=agEventos().filter(e=>!e.concluido&&!e.google); if(!E.length){ toast('Nada para exportar com esses filtros.'); return; }
   const escI=s=>String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\;').replace(/,/g,'\\,').replace(/\n/g,'\\n');
   const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
   const linhas=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Barbosa e Biondi Advogados//Agenda//PT','CALSCALE:GREGORIAN','X-WR-TIMEZONE:America/Sao_Paulo'];

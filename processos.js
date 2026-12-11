@@ -224,6 +224,8 @@ CUSTOM.proc = {
 };
 
 function itemEvento(e){
+  if(e.google) return `<div class="list-item"><span style="width:16px;flex:none;text-align:center;color:#4285f4">●</span><span class="grow" style="cursor:pointer" onclick="verGoogle('${e.id}')"><b>${esc(e.titulo)}</b> <span class="pill" style="background:#4285f422;color:#1a56c4;border:1px solid #4285f466">Google</span><br>
+    <span class="muted">${fdata(e.data)}${e.hora?' às '+e.hora+(e.hora_fim?'–'+e.hora_fim:''):' · dia todo'}${e.local?' · '+esc(e.local):''}</span></span></div>`;
   const st=evStatus(e), p=byId(S.processos,e.processo_id);
   return `<div class="list-item"><input type="checkbox" ${e.concluido?'checked':''} ${pode('agenda','editar')?'':'disabled'} title="Concluído" onchange="concluirComConfirma('${e.id}',this)">
     <span class="grow" style="cursor:pointer" onclick="${pode('agenda','editar')?`formEvento('${e.id}')`:''}"><b>${esc(e.titulo)}</b> <span class="pill" style="background:${(COR_EV[e.tipo]||'#5f6670')}22;color:${e.tipo==='prazo'?'#8a6500':(COR_EV[e.tipo]||'#5f6670')};border:1px solid ${(COR_EV[e.tipo]||'#5f6670')}66">${esc(nomeTipoEv(e.tipo))}</span><br>
