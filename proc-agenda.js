@@ -107,18 +107,18 @@ VIEWS.p_agenda = () => {
     if(AG.concluidos) corpo+=`<div class="card"><h3>Concluídos (${conc.length})</h3>${conc.slice(0,200).map(itemEvento).join('')||'<div class="empty">Nenhum.</div>'}</div>`;
   }
   const procs=S.processos.filter(p=>S.eventos.some(e=>e.processo_id===p.id)).sort((a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)));
-  const nF=(AG.tipo?1:0)+(AG.proc?1:0)+(AG.concluidos?1:0)+(googleUrl()&&!googleVisivel()?1:0);
+  const nF=(AG.tipo?1:0)+(AG.proc?1:0)+(AG.concluidos?1:0);
   $('#view').innerHTML = `<div class="filters">
     <div class="seg">${[['dia','Dia'],['semana','Semana'],['mes','Mês'],['lista','Lista']].map(([k,v])=>`<button class="${AG.modo===k?'on':''}" onclick="agModo('${k}')">${v}</button>`).join('')}</div>
     ${AG.modo!=='lista'?`<button class="btn" onclick="agNav(0)">Hoje</button><button class="btn" onclick="agNav(-1)">‹</button><button class="btn" onclick="agNav(1)">›</button>`:''}
     <b style="font-size:15px">${esc(titulo)}</b><span class="grow"></span>
     <input id="agB" placeholder="Buscar na agenda..." value="${esc(AG.busca)}" style="min-width:200px">
-    <button class="btn" onclick="cfgLembretes()" title="E-mail, notificação no celular/computador e WhatsApp">🔔 Lembretes</button><button class="btn" onclick="cfgGoogle()" title="Mostrar aqui os eventos do seu Google Agenda">${googleUrl()?(GOOG.erro?'⚠ ':'')+'Google Agenda':'Conectar Google Agenda'}</button><button class="btn" onclick="exportarIcs()" title="Arquivo para importar no Google Agenda, Outlook ou celular">Exportar para Google / Outlook</button></div>
+    <button class="btn" onclick="cfgLembretes()" title="E-mail, notificação no celular/computador e WhatsApp">🔔 Lembretes</button><button class="btn" onclick="cfgGoogle()" title="Mostrar aqui os eventos do seu Google Agenda">${googleUrl()?(GOOG.erro?'⚠ ':'')+'Google Agenda':'Conectar Google Agenda'}</button>${googleUrl()?`<label class="chk" style="margin:0 6px;align-self:center;display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap" title="Esconde ou mostra os eventos do Google nesta agenda"><input type="checkbox" ${googleVisivel()?'':'checked'} onchange="agGoogle(!this.checked)"> Ocultar agenda Google</label>`:''}<button class="btn" onclick="exportarIcs()" title="Arquivo para importar no Google Agenda, Outlook ou celular">Exportar para Google / Outlook</button></div>
   ${caixaFiltros('agenda', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
     <div class="seg"><button class="${!AG.tipo?'on':''}" onclick="AG.tipo='';VIEWS.p_agenda()">Tudo</button>${Object.entries(TIPOS_EV).concat(GOOG.ev.length&&googleVisivel()?[['google','Google']]:[]).map(([k,v])=>`<button class="${AG.tipo===k?'on':''}" onclick="AG.tipo='${k}';VIEWS.p_agenda()"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COR_EV[k]};margin-right:4px"></span>${esc(v)}</button>`).join('')}</div>
     <select id="agP"><option value="">Todos os processos</option>${procs.map(p=>`<option value="${p.id}" ${AG.proc===p.id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.numero||p.acao||'')}</option>`).join('')}</select>
     <label class="chk" style="margin:0"><input type="checkbox" ${AG.concluidos?'checked':''} onchange="AG.concluidos=this.checked;VIEWS.p_agenda()"> Mostrar concluídos</label>
-    ${googleUrl()?`<label class="chk" style="margin:0"><input type="checkbox" ${googleVisivel()?'checked':''} onchange="agGoogle(this.checked)"> <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#4285f4;margin-right:4px"></span>Mostrar Google Agenda</label>`:''}</div></div>`, nF)}
+</div></div>`, nF)}
   ${corpo}`;
   $('#agP').onchange=()=>{ AG.proc=$('#agP').value; VIEWS.p_agenda(); };
   let t; $('#agB').oninput=()=>{ clearTimeout(t); t=setTimeout(()=>{ AG.busca=$('#agB').value; VIEWS.p_agenda(); const n=$('#agB'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
