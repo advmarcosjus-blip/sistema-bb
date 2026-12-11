@@ -15,12 +15,27 @@ function telVivo(v){ const d=v.replace(/\D/g,'').replace(/^55(?=\d{10,11}$)/,'')
   if(d.length<=10) return `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}`; return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`; }
 const zapAt = t => { const d=String(t||'').replace(/\D/g,''); return d.length>=10&&d.length<=11 ? 'https://wa.me/55'+d : ''; };
 // tempo de atendimento: do primeiro contato até fechar/desistir (ou até hoje, se ainda em aberto)
-const diasAt = a => { const fim = abertoAt(a) ? hoje() : a.fechado_em; if(!a.data||!fim) return null; return Math.max(0, Math.round((new Date(fim+'T12:00')-new Date(a.data+'T12:00'))/86400000)); };
-const durTxt = d => d==null ? '' : d===0 ? 'no mesmo dia' : d===1 ? '1 dia' : d<60 ? d+' dias' : `${d} dias (≈ ${String(Math.round(d/30.4*10)/10).replace('.',',')} meses)`;
-function pillTempo(a){ const d=diasAt(a); if(d==null) return '';
-  if(abertoAt(a)) return ` <span class="pill ${d>30?'late':d>14?'wait':'neu'}" title="Tempo desde o primeiro contato">⏱ ${d===0?'desde hoje':'há '+durTxt(d)}</span>`;
-  return ` <span class="pill neu" title="Tempo do primeiro contato até ${a.etapa==='fechou'?'fechar':'desistir'}">⏱ ${a.etapa==='fechou'?'fechou':'encerrou'} ${d===0?'no mesmo dia':'em '+durTxt(d)}</span>`; }
-const mediaDias = L => { const v=L.map(diasAt).filter(d=>d!=null); return v.length ? Math.round(v.reduce((s,d)=>s+d,0)/v.length) : null; };
+const agoraHM = () => { const d=new Date(); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); };
+const hm = t => t ? String(t).slice(0,5) : '';
+// minutos entre o primeiro contato e o fechamento (ou agora, se em aberto). exato=false quando falta o horário (registros antigos)
+function tempoAt(a){
+  const aberto=abertoAt(a), fimD=aberto?hoje():a.fechado_em; if(!a.data||!fimD) return null;
+  const exato=!!a.hora && (aberto || !!a.fechado_hora);
+  const ini=new Date(a.data+'T'+(exato?hm(a.hora):'12:00')), fim=aberto&&exato?new Date():new Date(fimD+'T'+(exato?hm(a.fechado_hora):'12:00'));
+  return {min:Math.max(0,Math.round((fim-ini)/60000)), exato};
+}
+function durTxt(t){
+  if(!t) return ''; const m=t.min, d=Math.floor(m/1440), h=Math.floor((m%1440)/60), mi=m%60;
+  if(!t.exato){ const dd=Math.round(m/1440); return dd===0?'no mesmo dia':dd===1?'1 dia':dd<60?dd+' dias':`${dd} dias (≈ ${String(Math.round(dd/30.4*10)/10).replace('.',',')} meses)`; }
+  if(m<1) return 'menos de 1 min'; if(m<60) return mi+' min';
+  if(d<1) return h+' h'+(mi?' '+mi+' min':'');
+  if(d<7) return (d===1?'1 dia':d+' dias')+(h?' e '+h+' h':'');
+  return d<60 ? d+' dias' : `${d} dias (≈ ${String(Math.round(d/30.4*10)/10).replace('.',',')} meses)`;
+}
+function pillTempo(a){ const t=tempoAt(a); if(!t) return ''; const d=t.min/1440;
+  if(abertoAt(a)) return ` <span class="pill ${d>30?'late':d>14?'wait':'neu'}" title="Tempo desde o primeiro contato">⏱ ${!t.exato&&t.min<1440?'desde hoje':'há '+durTxt(t)}</span>`;
+  const txt=durTxt(t); return ` <span class="pill neu" title="Tempo do primeiro contato até ${a.etapa==='fechou'?'fechar':'desistir'}">⏱ ${a.etapa==='fechou'?'fechou':'encerrou'} ${txt==='no mesmo dia'?txt:'em '+txt}</span>`; }
+const mediaTempo = L => { const v=L.map(tempoAt).filter(Boolean); if(!v.length) return null; return {min:Math.round(v.reduce((s,t)=>s+t.min,0)/v.length), exato:v.every(t=>t.exato)}; };
 const painelAt = () => lsGet('fbb_at_painel','1')!=='0';
 const abertoAt = a => !['fechou','perdido'].includes(a.etapa);
 // honorários: fixo (pró-labore), êxito (percentual sobre o proveito) ou misto (os dois)
@@ -101,8 +116,8 @@ VIEWS.p_atendimentos = () => {
       if(!retornos.length) return ' · <span class="muted">nenhum retorno marcado</span>';
       return ' · retornos: '+[at?`<span class="neg"><b>${at}</b> atrasado(s)</span>`:'', hj?`<b style="color:var(--warn)">${hj}</b> <span style="color:var(--warn)">para hoje</span>`:'', px?`<b>${px}</b> próximo(s)`:''].filter(Boolean).join(', '); })()}</div>`:`
   <div class="grid g4" style="margin-bottom:14px">
-    <div class="card kpi">${kpiHtml('Atendimentos',P.length,`${abertos.length} em aberto`+(abertos.length?`<br>em aberto há ${durTxt(mediaDias(abertos))}, em média`:''))}</div>
-    <div class="card kpi">${kpiHtml('Fecharam contrato',fech.length,`${perd.length} não fecharam`+(mediaDias(fech)!=null?`<br>tempo médio para fechar: <b>${durTxt(mediaDias(fech))}</b>`:''),fech.length?'pos':'')}</div>
+    <div class="card kpi">${kpiHtml('Atendimentos',P.length,`${abertos.length} em aberto`+(abertos.length?`<br>em aberto há ${durTxt(mediaTempo(abertos))}, em média`:''))}</div>
+    <div class="card kpi">${kpiHtml('Fecharam contrato',fech.length,`${perd.length} não fecharam`+(mediaTempo(fech)?`<br>tempo médio para fechar: <b>${durTxt(mediaTempo(fech))}</b>`:''),fech.length?'pos':'')}</div>
     <div class="card kpi">${kpiHtml('Taxa de conversão',fmtPct(conv),`${fech.length} de ${P.length} atendimentos`+(perd.length?` · ${fmtPct(convDec)} dos já decididos`:''),conv?'pos':'')}</div>
     <div class="card kpi">${fin?kpiHtml('Honorários fechados',brl(valF),!fech.length?'nenhum contrato no período':[comFixo.length?'pró-labore · ticket médio '+brl(valF/comFixo.length):'', comEx.length?`+ ${comEx.length} contrato(s) com êxito${estEx?' (≈ '+brl(estEx)+' estimado)':''}`:''].filter(Boolean).join('<br>')):kpiHtml('Em aberto',abertos.length,'aguardando decisão')}</div>
   </div>
@@ -133,7 +148,7 @@ VIEWS.p_atendimentos = () => {
       const cli=a.cliente_id?byId(S.clientes,a.cliente_id):null;
       return `<div class="list-item"><span class="pill ${ETAPA_COR[a.etapa]||'neu'}" style="min-width:108px;text-align:center">${ETAPAS_AT[a.etapa]||a.etapa}</span>
         <span class="grow" style="cursor:pointer;min-width:0" onclick="formAtendimento('${a.id}')"><b>${esc(a.nome)}</b>${a.area?` <span class="pill neu">${esc(a.area)}</span>`:''}${cli?` <span class="pill ok" title="Cadastrado como cliente">✔ cliente</span>`:''}${pillTempo(a)}<br>
-          <span class="muted" style="font-size:12.5px">${fdata(a.data)}${a.origem?' · '+esc(a.origem):''}${a.telefone?' · '+(zapAt(a.telefone)?`<a href="${zapAt(a.telefone)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir conversa no WhatsApp" style="color:#128c7e">${esc(a.telefone)}</a>`:esc(a.telefone)):''}${a.assunto?' · '+esc(a.assunto):''}${a.etapa==='perdido'&&a.motivo_perda?' · '+esc(a.motivo_perda):''}${abertoAt(a)&&a.retorno?` · retorno ${fdata(a.retorno)}`:''}</span></span>
+          <span class="muted" style="font-size:12.5px">${fdata(a.data)}${a.hora?' '+hm(a.hora):''}${a.origem?' · '+esc(a.origem):''}${a.telefone?' · '+(zapAt(a.telefone)?`<a href="${zapAt(a.telefone)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir conversa no WhatsApp" style="color:#128c7e">${esc(a.telefone)}</a>`:esc(a.telefone)):''}${a.assunto?' · '+esc(a.assunto):''}${a.etapa==='perdido'&&a.motivo_perda?' · '+esc(a.motivo_perda):''}${abertoAt(a)&&a.retorno?` · retorno ${fdata(a.retorno)}`:''}</span></span>
         ${fin&&valor?`<b style="white-space:nowrap">${valor}</b>`:''}
         ${pode('clientes','editar')&&abertoAt(a)?`${prox?`<button class="btn sm" onclick="etapaAt('${a.id}','${prox}')" title="Avançar para: ${ETAPAS_AT[prox]}">→ ${ETAPAS_AT[prox]}</button>`:''}<button class="btn sm" style="color:var(--ok)" onclick="fecharAt('${a.id}')">Fechou</button><button class="btn sm" onclick="perderAt('${a.id}')">Não fechou</button>`:''}
         ${pode('clientes','editar')&&a.etapa==='fechou'&&!cli?`<button class="btn sm" onclick="cadastrarCliAt('${a.id}')">Cadastrar cliente</button>`:''}
@@ -149,8 +164,8 @@ VIEWS.p_atendimentos = () => {
 async function salvarAt(id, row){
   const a=byId(S.atendimentos,id);
   if(row.etapa && row.etapa!==a.etapa){
-    if(['fechou','perdido'].includes(row.etapa)){ if(!row.fechado_em) row.fechado_em=hoje(); }
-    else row.fechado_em=null;
+    if(['fechou','perdido'].includes(row.etapa)){ if(!row.fechado_em){ row.fechado_em=hoje(); row.fechado_hora=agoraHM(); } }
+    else { row.fechado_em=null; row.fechado_hora=null; }
   }
   await q(sb.from('atendimentos').update(row).eq('id',id)); Object.assign(a,row);
 }
@@ -160,12 +175,13 @@ window.fecharAt = id => {
   const a=byId(S.atendimentos,id);
   abrirModal(`<h3>Fechou contrato · ${esc(a.nome)}</h3>
     ${verFin()?camposHon(a,true):''}
-    <label class="f"><span>Data do fechamento</span><input id="afD" type="date" value="${hoje()}"></label>
+    <div class="grid g2" style="gap:0 14px"><label class="f"><span>Data do fechamento</span><input id="afD" type="date" value="${hoje()}"></label>
+    <label class="f"><span>Horário</span><input id="afH" type="time" value="${agoraHM()}"></label></div>
     ${!a.cliente_id?`<label class="chk"><input type="checkbox" id="afC" checked> Cadastrar como cliente agora</label>`:''}
     <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="afOk">Salvar</button></div>`, {medio:true});
   if($('#hTipo')) ligaHon();
   $('#afOk').onclick=async()=>{
-    const row={etapa:'fechou', fechado_em:$('#afD').value||hoje()};
+    const row={etapa:'fechou', fechado_em:$('#afD').value||hoje(), fechado_hora:$('#afH').value||agoraHM()};
     if($('#hTipo')) Object.assign(row,lerHon(true));
     const cad=$('#afC')?.checked;
     await salvarAt(id,row); fecharModal(); toast('Contrato fechado! 🎉');
@@ -206,7 +222,8 @@ window.formAtendimento = id => {
   abrirModal(`<h3 style="display:flex;align-items:center;gap:10px">${id?'Atendimento':'Novo atendimento'}${id?pillTempo(a):''}</h3>
   <div class="grid g3" style="gap:0 14px">
     <label class="f" style="grid-column:span 2"><span>Nome *</span><input id="aNome" value="${esc(a.nome)}" placeholder="Nome de quem procurou o escritório"></label>
-    <label class="f"><span>Data do primeiro contato</span><input id="aData" type="date" value="${a.data||hoje()}"></label>
+    <div class="grid g2" style="gap:0 10px"><label class="f"><span>Data do 1º contato</span><input id="aData" type="date" value="${a.data||hoje()}"></label>
+    <label class="f"><span>Horário</span><input id="aHora" type="time" value="${id?hm(a.hora):agoraHM()}"></label></div>
     <label class="f"><span>Telefone / WhatsApp</span><input id="aTel" type="tel" inputmode="tel" autocomplete="off" placeholder="(38) 99999-0000" value="${esc(a.telefone?telVivo(a.telefone):'')}"></label>
     <label class="f"><span>E-mail</span><input id="aEmail" type="email" value="${esc(a.email||'')}"></label>
     <label class="f"><span>Como chegou ao escritório</span><input id="aOrig" list="aOrigL" value="${esc(a.origem||'')}" placeholder="Escolha ou escreva"><datalist id="aOrigL">${lista(ORIGENS_AT,'origem').map(o=>`<option value="${esc(o)}">`).join('')}</datalist></label>
@@ -229,7 +246,7 @@ window.formAtendimento = id => {
   if(!ed) return;
   $('#aOk').onclick=async()=>{
     const num=x=>!$(x)||$(x).value===''?null:Number($(x).value);
-    const row={nome:$('#aNome').value.trim(), data:$('#aData').value||hoje(), telefone:$('#aTel').value.trim()||null, email:$('#aEmail').value.trim()||null,
+    const row={nome:$('#aNome').value.trim(), data:$('#aData').value||hoje(), hora:$('#aHora').value||null, telefone:$('#aTel').value.trim()||null, email:$('#aEmail').value.trim()||null,
       origem:$('#aOrig').value.trim()||null, area:$('#aArea').value.trim()||null, assunto:$('#aAss').value.trim()||null, etapa:$('#aEt').value,
       retorno:$('#aRet').value||null, motivo_perda:$('#aEt').value==='perdido'?($('#aMot').value||null):null, cliente_id:$('#aCli').value||null, obs:$('#aObs').value.trim()||null};
     if($('#hTipo')){ Object.assign(row,lerHon(false)); row.valor_fechado=row.etapa==='fechou'&&row.tipo_honorario!=='exito'?num('#aVF'):null; }
@@ -237,7 +254,7 @@ window.formAtendimento = id => {
     if(row.telefone && ![10,11].includes(row.telefone.replace(/\D/g,'').length)){ $('#aErr').textContent='Telefone incompleto: informe o DDD e o número, ex.: (38) 99999-0000.'; $('#aTel').focus(); return; }
     if(row.etapa==='perdido' && a.etapa!=='perdido') row.etapa_ant=a.etapa==='fechou'?'proposta':a.etapa;
     if(id){ await salvarAt(id,row); }
-    else { if(['fechou','perdido'].includes(row.etapa)) row.fechado_em=hoje(); const d=await q(sb.from('atendimentos').insert(row).select()); S.atendimentos.unshift(d[0]); }
+    else { if(['fechou','perdido'].includes(row.etapa)){ row.fechado_em=hoje(); row.fechado_hora=agoraHM(); } const d=await q(sb.from('atendimentos').insert(row).select()); S.atendimentos.unshift(d[0]); }
     fecharModal(); toast('Atendimento salvo.'); render();
   };
   if(id&&$('#aDel')) $('#aDel').onclick=()=>confirmar(`Excluir o atendimento de "${a.nome}"?`, async()=>{ await q(sb.from('atendimentos').delete().eq('id',id)); S.atendimentos=S.atendimentos.filter(x=>x.id!==id); fecharModal(); render(); });
