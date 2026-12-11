@@ -25,7 +25,7 @@ function honTxt(a){
 // campos de honorários (usados no cadastro e no "Fechou")
 function camposHon(a, fechou){
   const t=tipoHon(a), vf=fechou ? (a.valor_fechado ?? a.valor_proposto ?? '') : (a.valor_proposto ?? '');
-  return `<div class="grid g2" style="gap:0 12px">
+  return `<div class="grid ${fechou?'g2':'g4'}" style="gap:0 14px">
     <label class="f"><span>Tipo de honorários</span><select id="hTipo">${Object.entries(TIPOS_HON).map(([k,v])=>`<option value="${k}" ${t===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <label class="f" id="wHFix"><span>${fechou?'Pró-labore fechado':'Pró-labore proposto'} (R$)</span><input id="hFix" type="number" step="0.01" min="0" value="${vf}"></label>
     <label class="f" id="wHPct"><span>Percentual de êxito (%)</span><input id="hPct" type="number" step="0.5" min="0" max="100" value="${a.exito_pct??''}" placeholder="Ex.: 30"></label>
@@ -145,7 +145,7 @@ window.fecharAt = id => {
     ${verFin()?camposHon(a,true):''}
     <label class="f"><span>Data do fechamento</span><input id="afD" type="date" value="${hoje()}"></label>
     ${!a.cliente_id?`<label class="chk"><input type="checkbox" id="afC" checked> Cadastrar como cliente agora</label>`:''}
-    <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="afOk">Salvar</button></div>`);
+    <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="afOk">Salvar</button></div>`, {medio:true});
   if($('#hTipo')) ligaHon();
   $('#afOk').onclick=async()=>{
     const row={etapa:'fechou', fechado_em:$('#afD').value||hoje()};
@@ -158,9 +158,12 @@ window.fecharAt = id => {
 window.perderAt = id => {
   const a=byId(S.atendimentos,id);
   abrirModal(`<h3>Não fechou · ${esc(a.nome)}</h3>
+    <div class="grid g2" style="gap:0 14px">
     <label class="f"><span>Motivo</span><select id="apM">${MOTIVOS_AT.map(m=>`<option ${a.motivo_perda===m?'selected':''}>${m}</option>`).join('')}</select></label>
-    <label class="f"><span>Observação</span><input id="apO" placeholder="Opcional" value=""></label>
-    <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="apOk">Salvar</button></div>`);
+    <label class="f"><span>Até onde chegou</span><input value="${esc(ETAPAS_AT[a.etapa]||'')}" disabled></label>
+    </div>
+    <label class="f"><span>Observação</span><textarea id="apO" rows="4" placeholder="Opcional: o que a pessoa disse, se vale tentar de novo mais tarde..."></textarea></label>
+    <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="apOk">Salvar</button></div>`, {medio:true});
   $('#apOk').onclick=async()=>{
     const o=$('#apO').value.trim();
     await salvarAt(id,{etapa:'perdido', etapa_ant:a.etapa, motivo_perda:$('#apM').value, ...(o?{obs:[a.obs,o].filter(Boolean).join('\n')}:{})});
@@ -184,16 +187,14 @@ window.formAtendimento = id => {
   const T=S.atendimentos||[], lista=(base,campo)=>[...new Set(base.concat(T.map(x=>x[campo]).filter(Boolean)))];
   const ed=pode('clientes','editar');
   abrirModal(`<h3>${id?'Atendimento':'Novo atendimento'}</h3>
-  <div class="grid g2" style="gap:0 12px">
-    <label class="f"><span>Nome *</span><input id="aNome" value="${esc(a.nome)}" placeholder="Nome de quem procurou o escritório"></label>
+  <div class="grid g3" style="gap:0 14px">
+    <label class="f" style="grid-column:span 2"><span>Nome *</span><input id="aNome" value="${esc(a.nome)}" placeholder="Nome de quem procurou o escritório"></label>
     <label class="f"><span>Data do primeiro contato</span><input id="aData" type="date" value="${a.data||hoje()}"></label>
     <label class="f"><span>Telefone / WhatsApp</span><input id="aTel" value="${esc(a.telefone||'')}"></label>
     <label class="f"><span>E-mail</span><input id="aEmail" type="email" value="${esc(a.email||'')}"></label>
     <label class="f"><span>Como chegou ao escritório</span><input id="aOrig" list="aOrigL" value="${esc(a.origem||'')}" placeholder="Escolha ou escreva"><datalist id="aOrigL">${lista(ORIGENS_AT,'origem').map(o=>`<option value="${esc(o)}">`).join('')}</datalist></label>
     <label class="f"><span>Área</span><input id="aArea" list="aAreaL" value="${esc(a.area||'')}" placeholder="Escolha ou escreva"><datalist id="aAreaL">${lista(AREAS_AT,'area').map(o=>`<option value="${esc(o)}">`).join('')}</datalist></label>
-  </div>
-  <label class="f"><span>Assunto / resumo do caso</span><input id="aAss" value="${esc(a.assunto||'')}" placeholder="Ex.: aposentadoria negada, divórcio, rescisão..."></label>
-  <div class="grid g2" style="gap:0 12px">
+    <label class="f" style="grid-column:span 2"><span>Assunto / resumo do caso</span><input id="aAss" value="${esc(a.assunto||'')}" placeholder="Ex.: aposentadoria negada, divórcio, rescisão..."></label>
     <label class="f"><span>Etapa</span><select id="aEt">${Object.entries(ETAPAS_AT).map(([k,t])=>`<option value="${k}" ${a.etapa===k?'selected':''}>${t}</option>`).join('')}</select></label>
     <label class="f" id="wRet"><span>Retorno (próximo contato)</span><input id="aRet" type="date" value="${a.retorno||''}"></label>
     <label class="f" id="wMot"><span>Motivo de não ter fechado</span><select id="aMot"><option value=""></option>${lista(MOTIVOS_AT,'motivo_perda').map(m=>`<option ${a.motivo_perda===m?'selected':''}>${esc(m)}</option>`).join('')}</select></label>
@@ -201,9 +202,9 @@ window.formAtendimento = id => {
     <label class="f" id="wCli"><span>Cliente cadastrado</span><select id="aCli"><option value="">— nenhum —</option>${S.clientes.filter(c=>c.ativo!==false||c.id===a.cliente_id).map(c=>`<option value="${c.id}" ${a.cliente_id===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label>
   </div>
   ${verFin()?camposHon(a,false):''}
-  <label class="f"><span>Observações</span><textarea id="aObs" rows="3">${esc(a.obs||'')}</textarea></label>
+  <label class="f"><span>Observações</span><textarea id="aObs" rows="2">${esc(a.obs||'')}</textarea></label>
   <div class="err" id="aErr"></div>
-  <div class="modal-actions">${id&&pode('clientes','excluir')?'<button class="btn danger" id="aDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">${ed?'Cancelar':'Fechar'}</button>${ed?'<button class="btn pri" id="aOk">Salvar</button>':''}</div>`);
+  <div class="modal-actions">${id&&pode('clientes','excluir')?'<button class="btn danger" id="aDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">${ed?'Cancelar':'Fechar'}</button>${ed?'<button class="btn pri" id="aOk">Salvar</button>':''}</div>`, {largo:true});
   const ajusta=()=>{ const e=$('#aEt').value; $('#wMot').style.display=e==='perdido'?'':'none'; $('#wRet').style.display=['fechou','perdido'].includes(e)?'none':''; if($('#wVF')) $('#wVF').style.display=e==='fechou'&&$('#hTipo').value!=='exito'?'':'none'; $('#wCli').style.display=e==='fechou'||a.cliente_id?'':'none'; };
   if($('#hTipo')){ ligaHon(); $('#hTipo').addEventListener('change',ajusta); }
   $('#aEt').onchange=ajusta; ajusta(); setTimeout(()=>$('#aNome').focus(),50);
