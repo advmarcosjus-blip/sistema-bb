@@ -13,6 +13,8 @@ function painelRender(nome){
   let cfg = lerPref('painel_'+nome) || PAINEL_PADRAO[nome];
   // os cartões saíram do quadro de saldos: garante o quadro próprio dos cartões logo depois dele
   if(cfg.some(c=>c.id==='saldos'&&c.on!==false) && !cfg.some(c=>c.id==='cartoes_lim')){ cfg=cfg.slice(); cfg.splice(cfg.findIndex(c=>c.id==='saldos')+1,0,{id:'cartoes_lim'}); }
+  // quadro "Vence hoje" (novo): entra logo depois de "Vencidos" em painéis já personalizados; se a pessoa ocultar, fica oculto
+  if(grupoPainel(nome)==='fin' && !cfg.some(c=>c.id==='vence_hoje') && cfg.some(c=>c.id==='vencidos')){ cfg=cfg.slice(); cfg.splice(cfg.findIndex(c=>c.id==='vencidos')+1,0,{id:'vence_hoje'}); }
   // despesas de outras pessoas: o quadro aparece sozinho no Pessoal quando há alguma
   if(nome==='pessoal' && !cfg.some(c=>c.id==='terceiros') && S.lanc.some(l=>l.terceiro)){ cfg=cfg.slice(); const i=cfg.findIndex(c=>c.id==='cartoes_lim'); cfg.splice(i<0?cfg.length:i+1,0,{id:'terceiros'}); }
   const itens = cfg.filter(c=>c.on!==false).map(c=>({c, w: c.custom ? CUSTOM[g].widget(c) : W[c.id]})).filter(x=>x.w && (!x.w.ok || x.w.ok()));
@@ -167,6 +169,9 @@ WIDGETS.fin = {
   a_receber:{t:'Total a receber',tam:'kpi',f:()=>{ const {pend,sum,aDevolver,fimM}=finBase(); const r=sum(pend.filter(l=>l.tipo==='receita')), d=aDevolver;
     return kpiHtml('Total a receber',brl(r+d),'vence até '+fdata(fimM).slice(0,5)+', com atrasados'+(d>0.004?' · '+brl(d)+' de outras pessoas':'')); }, ir:()=>{ relLimpar('pend'); pendAteMes(); PDF.tipo='receita'; S.view='pendentes'; render(); }},
   a_pagar:{t:'Total a pagar',tam:'kpi',f:()=>{ const {pend,sum,fimM}=finBase(); return kpiHtml('Total a pagar',brl(sum(pend.filter(l=>l.tipo==='despesa'))),'vence até '+fdata(fimM).slice(0,5)+', com atrasados'); }, ir:()=>{ relLimpar('pend'); pendAteMes(); PDF.tipo='despesa'; S.view='pendentes'; render(); }},
+  vence_hoje:{t:'Vence hoje',tam:'kpi',f:()=>{ const {pendTodos,sum}=finBase(); const h=hoje(), L=pendTodos.filter(l=>(l.vencimento||l.data)===h), d=L.filter(l=>l.tipo==='despesa'), r=L.filter(l=>l.tipo==='receita');
+    const sub=d.length||r.length?[d.length?`${d.length} conta${d.length>1?'s':''} a pagar`:'', r.length?`${brl(sum(r))} a receber`:''].filter(Boolean).join(' · '):'nada vence hoje';
+    return kpiHtml('Vence hoje',brl(sum(d)),sub,sum(d)>0.004?'neg':''); }, ir:()=>{ relLimpar('pend'); PDF.preset='pers'; PDF.de=hoje(); PDF.ate=hoje(); S.view='pendentes'; render(); }},
   vencidos:{t:'Vencidos',tam:'kpi',f:()=>{ const {venc,sum}=finBase(); return kpiHtml('Vencidos',venc.length,brl(sum(venc)),venc.length?'neg':''); }, ir:()=>{ relLimpar('pend'); PDF.sit='vencido'; S.view='pendentes'; render(); }},
   graf_fluxo:{t:'Gráfico: receitas e despesas, 12 meses',tam:'card',f:()=>`<h3>Receitas e despesas, últimos 12 meses</h3><div class="chart-box"><canvas></canvas></div>`, depois:(c,el)=>{
     const {L,sum}=finBase(); const meses=[]; for(let i=11;i>=0;i--) meses.push(ym(addMeses(S.mes+'-01',-i)));
@@ -201,7 +206,7 @@ function graficoCat(el, tipo){
   graficos.push(new Chart(el.querySelector('canvas'),{type:'doughnut',data:{labels:pares.map(p=>p[0]),datasets:[{data:pares.map(p=>p[1]),backgroundColor:pares.map((p,i)=>p[0]==='Outras'&&i===7?OUTROS:CORES[i]),borderColor:'#fff',borderWidth:2}]},
     options:{maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'right',labels:{boxWidth:10,color:'#5f6670'}},tooltip:{callbacks:{label:c=>' '+c.label+': '+brl(c.raw)}}}}}));
 }
-const PADRAO_FIN = ['saldo','rec_mes','desp_mes','res_mes','a_receber','a_pagar','vencidos','graf_fluxo','graf_cat','prox_venc','saldos','cartoes_lim'].map(id=>({id}));
+const PADRAO_FIN = ['saldo','rec_mes','desp_mes','res_mes','a_receber','a_pagar','vencidos','vence_hoje','graf_fluxo','graf_cat','prox_venc','saldos','cartoes_lim'].map(id=>({id}));
 PAINEL_PADRAO.pessoal = PADRAO_FIN.concat([{id:'terceiros'}]); PAINEL_PADRAO.escritorio = PADRAO_FIN.concat([{id:'atraso_cli'}]);
 function finFiltrar(c){
   let L=lancE().filter(l=>l.tipo!=='transferencia'); const h=hoje();
