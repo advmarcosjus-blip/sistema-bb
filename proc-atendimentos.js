@@ -9,6 +9,7 @@ const ORIGENS_AT = ['Indicação de cliente','Indicação de parceiro','Instagra
 const AREAS_AT = ['Previdenciário','Trabalhista','Família','Cível','Consumidor','Criminal','Imobiliário','Tributário','Empresarial','Outro'];
 const MOTIVOS_AT = ['Achou caro','Escolheu outro advogado','Desistiu','Caso sem viabilidade','Não respondeu mais','Outro'];
 const AT = {per:'12m', aba:'aberto', busca:'', origem:'', area:''};
+const painelAt = () => lsGet('fbb_at_painel','1')!=='0';
 const abertoAt = a => !['fechou','perdido'].includes(a.etapa);
 // honorários: fixo (pró-labore), êxito (percentual sobre o proveito) ou misto (os dois)
 const TIPOS_HON = {fixo:'Fixo (pró-labore)', exito:'Só êxito', misto:'Misto (pró-labore + êxito)'};
@@ -82,7 +83,9 @@ VIEWS.p_atendimentos = () => {
 
   $('#view').innerHTML = `<div class="filters">
     ${sel('atPer',[['mes','Este mês'],['3m','Últimos 3 meses'],['6m','Últimos 6 meses'],['12m','Últimos 12 meses'],['ano','Este ano'],['tudo','Desde o início']],AT.per)}
-    <span class="muted" style="font-size:12.5px">contados pela data do primeiro contato</span></div>
+    <span class="muted" style="font-size:12.5px">contados pela data do primeiro contato</span>
+    <span class="grow"></span><button class="btn sm" onclick="lsSet('fbb_at_painel',painelAt()?'0':'1');VIEWS.p_atendimentos()">${painelAt()?'▴ Esconder painel':'▾ Mostrar painel'}</button></div>
+  ${!painelAt()?`<div class="card" style="margin-bottom:14px;padding:10px 18px;font-size:13.5px"><b>${P.length}</b> atendimento(s) · <b>${fech.length}</b> fecharam · conversão <b class="${conv?'pos':''}">${fmtPct(conv)}</b>${fin&&valF?` · ${brl(valF)} de pró-labore`:''}${retornos.some(a=>a.retorno<=h)?` · <span class="neg">${retornos.filter(a=>a.retorno<=h).length} retorno(s) para hoje ou atrasado(s)</span>`:''}</div>`:`
   <div class="grid g4" style="margin-bottom:14px">
     <div class="card kpi">${kpiHtml('Atendimentos',P.length,`${abertos.length} em aberto`)}</div>
     <div class="card kpi">${kpiHtml('Fecharam contrato',fech.length,`${perd.length} não fecharam`,fech.length?'pos':'')}</div>
@@ -96,7 +99,7 @@ VIEWS.p_atendimentos = () => {
     <div class="card"><h3>Por que não fecharam</h3>${Object.keys(motivos).length?Object.entries(motivos).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<div class="list-item"><span class="grow">${esc(k)}</span><b>${n}</b><span class="muted" style="font-size:12px;width:46px;text-align:right">${fmtPct(pctAt(n,perd.length))}</span></div>`).join(''):'<div class="empty">Nenhum atendimento perdido no período.</div>'}</div>
     <div class="card"><h3 class="${retornos.some(a=>a.retorno<=h)?'neg':''}">Retornos</h3>${retornos.length?retornos.slice(0,8).map(a=>`<div class="list-item" style="cursor:pointer" onclick="formAtendimento('${a.id}')"><span class="grow"><b>${esc(a.nome)}</b><br><span class="muted" style="font-size:12px">${esc(ETAPAS_AT[a.etapa]||'')}${a.telefone?' · '+esc(a.telefone):''}</span></span><span class="pill ${a.retorno<h?'late':a.retorno===h?'wait':'neu'}" title="${a.retorno<h?'Atrasado':''}">${a.retorno===h?'Hoje':(a.retorno<h?'⚠ ':'')+fdata(a.retorno)}</span></div>`).join('')+(retornos.length>8?`<div class="muted" style="font-size:12px;padding-top:6px">+ ${retornos.length-8}</div>`:''):'<div class="empty">Nenhum retorno marcado.<br><span style="font-size:12px">Abra um atendimento e preencha "Retorno (próximo contato)".</span></div>'}</div>
   </div>
-  <div class="grid g2" style="margin-bottom:14px">${tabelaConvAt(P,'origem','Conversão por origem')}${tabelaConvAt(P,'area','Conversão por área')}</div>
+  <div class="grid g2" style="margin-bottom:14px">${tabelaConvAt(P,'origem','Conversão por origem')}${tabelaConvAt(P,'area','Conversão por área')}</div>`}
   <div class="card">
     <div class="filters" style="margin-bottom:10px">
       <div class="seg">${[['aberto','Em aberto'],['fechou','Fecharam'],['perdido','Não fecharam'],['todos','Todos']].map(([k,t])=>`<button class="${AT.aba===k?'on':''}" onclick="AT.aba='${k}';VIEWS.p_atendimentos()">${t}</button>`).join('')}</div>
