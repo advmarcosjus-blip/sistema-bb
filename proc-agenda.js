@@ -4,6 +4,8 @@
 const COR_EV = {prazo:'#d4a017', audiencia:'#c62828', impulso:'#b26b00', reuniao:'#1f5f8b', diligencia:'#00897b', outro:'#5f6670', google:'#4285f4'};
 /* ---------- Google Agenda (só leitura): eventos lidos pelo servidor a partir do endereço secreto iCal ---------- */
 const GOOG = {ev:[], em:0, erro:'', nome:'', carregando:false};
+const googleVisivel = () => lsGet('fbb_ag_google','1')!=='0';   // mostrar ou ocultar os eventos do Google (lembrado no aparelho)
+window.agGoogle = v => { lsSet('fbb_ag_google', v?'1':'0'); if(!v && AG.tipo==='google') AG.tipo=''; VIEWS.p_agenda(); };
 const googleUrl = () => (window.lerPref && lerPref('google_ics')) || '';
 async function carregarGoogle(forcar){
   const url=googleUrl(); if(!url){ GOOG.ev=[]; GOOG.erro=''; return; }
@@ -50,7 +52,7 @@ const MESES_N = ['janeiro','fevereiro','março','abril','maio','junho','julho','
 const AG_KEY = matchMedia('(max-width:700px)').matches ? 'fbb_ag_modo_m' : 'fbb_ag_modo';
 Object.assign(AG, {modo: lsGet(AG_KEY, AG_KEY==='fbb_ag_modo_m'?'lista':'mes'), ref: hoje(), busca:'', proc:''}, AG);
 function agEventos(){
-  let E=S.eventos.concat(AG.proc?[]:GOOG.ev); if(AG.tipo) E=E.filter(e=>e.tipo===AG.tipo);
+  let E=S.eventos.concat(AG.proc||!googleVisivel()?[]:GOOG.ev); if(AG.tipo) E=E.filter(e=>e.tipo===AG.tipo);
   if(!AG.concluidos) E=E.filter(e=>!e.concluido);
   if(AG.proc) E=E.filter(e=>e.processo_id===AG.proc || e.cliente_id===AG.proc);
   if(AG.busca){ const b=AG.busca.toLowerCase(); E=E.filter(e=>{ const p=byId(S.processos,e.processo_id); return (e.titulo+' '+textoPuro(e.descricao)+' '+(e.local||'')+' '+(p?.numero||'')+' '+nomeCli(e.cliente_id||p?.cliente_id)).toLowerCase().includes(b); }); }
@@ -105,7 +107,7 @@ VIEWS.p_agenda = () => {
     if(AG.concluidos) corpo+=`<div class="card"><h3>Concluídos (${conc.length})</h3>${conc.slice(0,200).map(itemEvento).join('')||'<div class="empty">Nenhum.</div>'}</div>`;
   }
   const procs=S.processos.filter(p=>S.eventos.some(e=>e.processo_id===p.id)).sort((a,b)=>nomeCli(a.cliente_id).localeCompare(nomeCli(b.cliente_id)));
-  const nF=(AG.tipo?1:0)+(AG.proc?1:0)+(AG.concluidos?1:0);
+  const nF=(AG.tipo?1:0)+(AG.proc?1:0)+(AG.concluidos?1:0)+(googleUrl()&&!googleVisivel()?1:0);
   $('#view').innerHTML = `<div class="filters">
     <div class="seg">${[['dia','Dia'],['semana','Semana'],['mes','Mês'],['lista','Lista']].map(([k,v])=>`<button class="${AG.modo===k?'on':''}" onclick="agModo('${k}')">${v}</button>`).join('')}</div>
     ${AG.modo!=='lista'?`<button class="btn" onclick="agNav(0)">Hoje</button><button class="btn" onclick="agNav(-1)">‹</button><button class="btn" onclick="agNav(1)">›</button>`:''}
@@ -113,9 +115,10 @@ VIEWS.p_agenda = () => {
     <input id="agB" placeholder="Buscar na agenda..." value="${esc(AG.busca)}" style="min-width:200px">
     <button class="btn" onclick="cfgLembretes()" title="E-mail, notificação no celular/computador e WhatsApp">🔔 Lembretes</button><button class="btn" onclick="cfgGoogle()" title="Mostrar aqui os eventos do seu Google Agenda">${googleUrl()?(GOOG.erro?'⚠ ':'')+'Google Agenda':'Conectar Google Agenda'}</button><button class="btn" onclick="exportarIcs()" title="Arquivo para importar no Google Agenda, Outlook ou celular">Exportar para Google / Outlook</button></div>
   ${caixaFiltros('agenda', `<div class="card no-print" style="margin-bottom:14px"><div class="filters" style="margin:0">
-    <div class="seg"><button class="${!AG.tipo?'on':''}" onclick="AG.tipo='';VIEWS.p_agenda()">Tudo</button>${Object.entries(TIPOS_EV).concat(GOOG.ev.length?[['google','Google']]:[]).map(([k,v])=>`<button class="${AG.tipo===k?'on':''}" onclick="AG.tipo='${k}';VIEWS.p_agenda()"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COR_EV[k]};margin-right:4px"></span>${esc(v)}</button>`).join('')}</div>
+    <div class="seg"><button class="${!AG.tipo?'on':''}" onclick="AG.tipo='';VIEWS.p_agenda()">Tudo</button>${Object.entries(TIPOS_EV).concat(GOOG.ev.length&&googleVisivel()?[['google','Google']]:[]).map(([k,v])=>`<button class="${AG.tipo===k?'on':''}" onclick="AG.tipo='${k}';VIEWS.p_agenda()"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${COR_EV[k]};margin-right:4px"></span>${esc(v)}</button>`).join('')}</div>
     <select id="agP"><option value="">Todos os processos</option>${procs.map(p=>`<option value="${p.id}" ${AG.proc===p.id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.numero||p.acao||'')}</option>`).join('')}</select>
-    <label class="chk" style="margin:0"><input type="checkbox" ${AG.concluidos?'checked':''} onchange="AG.concluidos=this.checked;VIEWS.p_agenda()"> Mostrar concluídos</label></div></div>`, nF)}
+    <label class="chk" style="margin:0"><input type="checkbox" ${AG.concluidos?'checked':''} onchange="AG.concluidos=this.checked;VIEWS.p_agenda()"> Mostrar concluídos</label>
+    ${googleUrl()?`<label class="chk" style="margin:0"><input type="checkbox" ${googleVisivel()?'checked':''} onchange="agGoogle(this.checked)"> <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#4285f4;margin-right:4px"></span>Mostrar Google Agenda</label>`:''}</div></div>`, nF)}
   ${corpo}`;
   $('#agP').onchange=()=>{ AG.proc=$('#agP').value; VIEWS.p_agenda(); };
   let t; $('#agB').oninput=()=>{ clearTimeout(t); t=setTimeout(()=>{ AG.busca=$('#agB').value; VIEWS.p_agenda(); const n=$('#agB'); n.focus(); n.setSelectionRange(n.value.length,n.value.length); },300); };
