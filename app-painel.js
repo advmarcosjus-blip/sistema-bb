@@ -172,7 +172,15 @@ WIDGETS.fin = {
   vence_hoje:{t:'Vence hoje',tam:'kpi',f:()=>{ const {pendTodos,sum}=finBase(); const h=hoje(), L=pendTodos.filter(l=>(l.vencimento||l.data)===h), d=L.filter(l=>l.tipo==='despesa'), r=L.filter(l=>l.tipo==='receita');
     const sub=d.length||r.length?[d.length?`${d.length} conta${d.length>1?'s':''} a pagar`:'', r.length?`${brl(sum(r))} a receber`:''].filter(Boolean).join(' · '):'nada vence hoje';
     return kpiHtml('Vence hoje',brl(sum(d)),sub,sum(d)>0.004?'neg':'')+(sum(d)>0.004?'<span class="alerta-hoje" hidden></span>':''); }, ir:()=>{ relLimpar('pend'); PDF.preset='pers'; PDF.de=hoje(); PDF.ate=hoje(); S.view='pendentes'; render(); }},
-  vencidos:{t:'Vencidos',tam:'kpi',f:()=>{ const {venc,sum}=finBase(); return kpiHtml('Vencidos',venc.length,brl(sum(venc)),venc.length?'neg':''); }, ir:()=>{ relLimpar('pend'); PDF.sit='vencido'; S.view='pendentes'; render(); }},
+  vencidos:{t:'Vencidos',tam:'kpi',f:()=>{ const {venc,sum}=finBase();
+    // separa o que você tem a receber (verde) do que você tem a pagar (vermelho)
+    const vr=venc.filter(l=>l.tipo==='receita'), vp=venc.filter(l=>l.tipo==='despesa');
+    // o que ficou fora do total (custas reembolsáveis / despesas de outras pessoas), para o número bater com a lista
+    const fora = inclTerc() ? [] : lancE().filter(l=>l.tipo!=='transferencia' && !soPassagem(l) && ehDeTerc(l) && !l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l)) && (l.vencimento||l.data)<hoje());
+    const partes=[]; if(vr.length) partes.push(`<span class="pos">${brl(sum(vr))} a receber</span>`); if(vp.length) partes.push(`<span class="neg">${brl(sum(vp))} a pagar</span>`);
+    let sub = partes.join(' · ') || 'nada vencido';
+    if(fora.length) sub += `<br>+ ${fora.length} ${S.escopo==='escritorio'?'custa(s) reembolsável(is)':'de outra(s) pessoa(s)'} (${brl(sum(fora))}) fora do total`;
+    return kpiHtml('Vencidos',venc.length,sub,vp.length?'neg':(vr.length?'pos':'')); }, ir:()=>{ relLimpar('pend'); PDF.sit='vencido'; S.view='pendentes'; render(); }},
   graf_fluxo:{t:'Gráfico: receitas e despesas, 12 meses',tam:'card',f:()=>`<h3>Receitas e despesas, últimos 12 meses</h3><div class="chart-box"><canvas></canvas></div>`, depois:(c,el)=>{
     const {L,sum}=finBase(); const meses=[]; for(let i=11;i>=0;i--) meses.push(ym(addMeses(S.mes+'-01',-i)));
     graficos.push(new Chart(el.querySelector('canvas'),{type:'bar',data:{labels:meses.map(m=>MES_C[+m.slice(5)-1]+'/'+m.slice(2,4)),datasets:[
