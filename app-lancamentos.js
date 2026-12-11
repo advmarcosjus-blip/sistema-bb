@@ -352,7 +352,7 @@ window.baixar = id => {
   const bruto=x=>Number(x.antecipacao && !x.pago && x.valor_original!=null ? x.valor_original : x.valor);
   if(!serie.length) serie.push(l);
   // receita no cartão: o valor líquido que cai na conta é menor; a diferença vira despesa de taxa e a receita fica com o preço cheio
-  const cartao=rec && /cart/i.test(l.forma_pagamento||'');
+  const cartao=()=>rec && /cart/i.test($('#bxF')?.value ?? l.forma_pagamento ?? '');
   const temSerie=rec && (serie.length>1 || l.antecipacao), totSerie=Math.round(serie.reduce((a,x)=>a+bruto(x),0)*100)/100;
   abrirModal(`<h3>${rec?'Registrar recebimento':'Registrar pagamento'}</h3>
   ${temSerie?`<div class="card" style="margin:0 0 12px;padding:10px 14px;background:#f4f7fc"><label class="chk" style="margin:0"><input type="checkbox" id="bxAnt" ${l.antecipacao?'checked':''}> <b>Cartão com antecipação: ${serie.length>1?`baixar todas as ${serie.length} parcelas em aberto`:'receber pelo valor líquido'}</b> (${brl(totSerie)})</label>
@@ -362,7 +362,8 @@ window.baixar = id => {
   <div class="s2" id="bxDif" style="margin:-4px 0 10px;font-size:13px"></div>
   <div class="s2 hidden" id="bxParcialW" style="margin-bottom:10px"><label class="chk" style="margin-bottom:4px"><input type="radio" name="bxModo" value="ajuste"> Ajuste do valor: conta que varia (água, luz, parcela reajustada), não é desconto nem juros</label><label class="chk bxMenos" style="margin-bottom:4px"><input type="radio" name="bxModo" value="desconto"> Quitado com desconto (nada fica em aberto)</label><label class="chk bxMenos"><input type="radio" name="bxModo" value="parcial"> Pagamento parcial (o restante continua em aberto)</label><label class="chk bxMais"><input type="radio" name="bxModo" value="acrescimo"> Acréscimo: juros, multa ou correção por atraso</label></div>
   <label class="f"><span>Data</span><input id="bxD" type="date" value="${hoje()}"></label>
-  <label class="f"><span>Conta</span><select id="bxC">${contas.map(c=>`<option value="${c.id}" ${c.id===l.conta_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label></div>
+  <label class="f"><span>Conta</span><select id="bxC">${contas.map(c=>`<option value="${c.id}" ${c.id===l.conta_id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></label>
+  <label class="f"><span>Forma de pagamento</span><select id="bxF"><option value="">—</option>${FORMAS_PG.filter(f=>rec||f!=='Cartão de crédito'||l.forma_pagamento===f).concat(l.forma_pagamento&&!FORMAS_PG.includes(l.forma_pagamento)?[l.forma_pagamento]:[]).map(f=>`<option ${l.forma_pagamento===f?'selected':''}>${f}</option>`).join('')}</select></label></div>
   ${perguntaNf?`<div class="card" style="margin:4px 0 12px;padding:10px 14px;background:#fff8ec"><b>Receita declarada: a nota fiscal foi emitida?</b>
     <div class="row" style="gap:16px;margin-top:6px"><label class="chk" style="margin:0"><input type="radio" name="bxNf" value="sim"> Sim</label><label class="chk" style="margin:0"><input type="radio" name="bxNf" value="nao"> Não, vou emitir depois</label>${ehDono()?'<label class="chk" style="margin:0"><input type="radio" name="bxNf" value="sistema"> Emitir agora pelo sistema</label>':''}</div>
     <label class="f hidden" id="bxNfNumW" style="margin:8px 0 0"><span>Nº da nota fiscal</span><input id="bxNfNum" placeholder="Ex.: 000123"></label>
@@ -376,7 +377,7 @@ window.baixar = id => {
   const dif=()=>{ if(ant()){ const v=Number($('#bxV').value)||0, t=Math.round((totSerie-v)*100)/100, el=$('#bxDif'); $('#bxParcialW').classList.add('hidden');
       el.innerHTML = t>0.004 ? `<span class="pill late">Taxa do cartão: ${brl(t)}</span> <span class="muted">(${(t/totSerie*100).toFixed(2).replace('.',',')}% do total)</span>` : '<span class="muted">Sem taxa.</span>'; return; }
     const v=Number($('#bxV').value)||0, d=Math.round((v-prev)*100)/100, el=$('#bxDif');
-    if(cartao && d<0){ $('#bxParcialW').classList.add('hidden'); el.innerHTML=`<span class="pill late">Taxa do cartão: ${brl(-d)}</span> <span class="muted">(${(-d/prev*100).toFixed(2).replace('.',',')}% · a receita fica com o valor cheio e a taxa vira despesa)</span>`; return; }
+    if(cartao() && d<0){ $('#bxParcialW').classList.add('hidden'); el.innerHTML=`<span class="pill late">Taxa do cartão: ${brl(-d)}</span> <span class="muted">(${(-d/prev*100).toFixed(2).replace('.',',')}% · a receita fica com o valor cheio e a taxa vira despesa)</span>`; return; }
     // diferença de valor: ajuste (conta variável), desconto, parcial (se menor) ou acréscimo (se maior)
     const sinal = Math.abs(d)<0.005 ? 0 : d>0 ? 1 : -1;
     $('#bxParcialW').classList.toggle('hidden', !sinal);
@@ -391,16 +392,17 @@ window.baixar = id => {
   // resposta da NF: {nf_emitida, nf_numero} ou null se ainda não respondeu
   const nfResp = () => { if(!perguntaNf) return {}; const r=document.querySelector('input[name=bxNf]:checked'); if(!r) return null;
     if(r.value==='sim'){ const n=$('#bxNfNum').value.trim(); return n?{nf_emitida:true,nf_numero:n}:null; } return {nf_emitida:false,nf_numero:null}; };
-  $('#bxV').addEventListener('input',dif); if($('#bxAnt')){ $('#bxAnt').onchange=modoAnt; modoAnt(); } else dif();
+  $('#bxV').addEventListener('input',dif); $('#bxF').onchange=()=>dif(); if($('#bxAnt')){ $('#bxAnt').onchange=modoAnt; modoAnt(); } else dif();
   $('#bxOk').onclick = async () => {
     const v=Number($('#bxV').value), d=$('#bxD').value, c=$('#bxC').value||l.conta_id;
+    const fp=$('#bxF').value||l.forma_pagamento||null, fpU=fp!==(l.forma_pagamento||null)?{forma_pagamento:fp}:{};   // forma de pagamento: só grava se mudou
     if(!(v>0)){ toast('Valor inválido.'); return; }
     if(!dataValida(d)){ toast('Data inválida.'); return; }
     const nfSistema=document.querySelector('input[name=bxNf]:checked')?.value==='sistema';
     const nf=nfResp(); if(nf===null){ toast(document.querySelector('input[name=bxNf]:checked')?'Informe o número da nota fiscal.':'Responda se a nota fiscal foi emitida.'); return; }
     if(ant()){
       if(v>totSerie+0.004){ toast('O líquido não pode ser maior que o total das parcelas.'); return; }
-      const antec=!!(l.antecipacao||serie.length>1), ids=serie.map(x=>x.id), updA={pago:true,data_pagamento:d,conta_id:c,antecipacao:antec};
+      const antec=!!(l.antecipacao||serie.length>1), ids=serie.map(x=>x.id), updA={pago:true,data_pagamento:d,conta_id:c,antecipacao:antec,...fpU};
       for(const x of serie){ const u={...updA, valor:bruto(x), valor_original:null, ...(x.declarado?nf:{})}; await q(sb.from('lancamentos').update(u).eq('id',x.id)); Object.assign(x,u); }
       const taxa=Math.round((totSerie-v)*100)/100;
       if(taxa>0.004){
@@ -414,9 +416,9 @@ window.baixar = id => {
       if(nfSistema) setTimeout(()=>emitirNfse(id),300);
       return;
     }
-    if(cartao && v<prev-0.004){
+    if(cartao() && v<prev-0.004){
       const taxa=Math.round((prev-v)*100)/100;
-      const upd={pago:true,data_pagamento:d,conta_id:c,...nf};
+      const upd={pago:true,data_pagamento:d,conta_id:c,...fpU,...nf};
       await q(sb.from('lancamentos').update(upd).eq('id',id)); Object.assign(l,upd);
       const cat=S.categorias.find(x=>x.escopo===l.escopo && x.tipo==='despesa' && /tarifa|taxa/i.test(x.nome));
       const nomeC=byId(S.contas,c)?.nome||'';
@@ -429,7 +431,7 @@ window.baixar = id => {
     const modo=modoBx(), parcial = v<prev && modo==='parcial', ajuste = modo==='ajuste';
     const resto=Math.round((prev-v)*100)/100;
     // ajuste: o valor pago passa a ser o valor da conta, sem guardar o previsto (não entra em juros/descontos)
-    const upd={pago:true,data_pagamento:d,conta_id:c,valor:v,valor_original: (Math.abs(v-prev)>=0.005 && !parcial && !ajuste) ? (l.valor_original??prev) : (l.valor_original??null),...nf};
+    const upd={pago:true,data_pagamento:d,conta_id:c,...fpU,valor:v,valor_original: (Math.abs(v-prev)>=0.005 && !parcial && !ajuste) ? (l.valor_original??prev) : (l.valor_original??null),...nf};
     if(parcial) upd.valor_original=null;
     await q(sb.from('lancamentos').update(upd).eq('id',id)); Object.assign(l,upd);
     if(l.reembolso_de && !parcial){ const dsp=byId(S.lanc,l.reembolso_de); await q(sb.from('lancamentos').update({reembolsado:true}).eq('id',l.reembolso_de)); if(dsp) dsp.reembolsado=true; }
