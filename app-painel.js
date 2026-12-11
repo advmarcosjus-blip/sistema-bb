@@ -171,7 +171,7 @@ WIDGETS.fin = {
   a_pagar:{t:'Total a pagar',tam:'kpi',f:()=>{ const {pend,sum,fimM}=finBase(); return kpiHtml('Total a pagar',brl(sum(pend.filter(l=>l.tipo==='despesa'))),'vence até '+fdata(fimM).slice(0,5)+', com atrasados'); }, ir:()=>{ relLimpar('pend'); pendAteMes(); PDF.tipo='despesa'; S.view='pendentes'; render(); }},
   vence_hoje:{t:'Vence hoje',tam:'kpi',f:()=>{ const {pendTodos,sum}=finBase(); const h=hoje(), L=pendTodos.filter(l=>(l.vencimento||l.data)===h), d=L.filter(l=>l.tipo==='despesa'), r=L.filter(l=>l.tipo==='receita');
     const sub=d.length||r.length?[d.length?`${d.length} conta${d.length>1?'s':''} a pagar`:'', r.length?`${brl(sum(r))} a receber`:''].filter(Boolean).join(' · '):'nada vence hoje';
-    return kpiHtml('Vence hoje',brl(sum(d)),sub,sum(d)>0.004?'neg':''); }, ir:()=>{ relLimpar('pend'); PDF.preset='pers'; PDF.de=hoje(); PDF.ate=hoje(); S.view='pendentes'; render(); }},
+    return kpiHtml('Vence hoje',brl(sum(d)),sub,sum(d)>0.004?'neg':'')+(sum(d)>0.004?'<span class="alerta-hoje" hidden></span>':''); }, ir:()=>{ relLimpar('pend'); PDF.preset='pers'; PDF.de=hoje(); PDF.ate=hoje(); S.view='pendentes'; render(); }},
   vencidos:{t:'Vencidos',tam:'kpi',f:()=>{ const {venc,sum}=finBase(); return kpiHtml('Vencidos',venc.length,brl(sum(venc)),venc.length?'neg':''); }, ir:()=>{ relLimpar('pend'); PDF.sit='vencido'; S.view='pendentes'; render(); }},
   graf_fluxo:{t:'Gráfico: receitas e despesas, 12 meses',tam:'card',f:()=>`<h3>Receitas e despesas, últimos 12 meses</h3><div class="chart-box"><canvas></canvas></div>`, depois:(c,el)=>{
     const {L,sum}=finBase(); const meses=[]; for(let i=11;i>=0;i--) meses.push(ym(addMeses(S.mes+'-01',-i)));

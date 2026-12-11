@@ -237,3 +237,7 @@ details.ms[open] summary{border-color:var(--accent)}
 #login.natal .login-marca .lm-video{object-position:100% center}
 #login.natal .login-marca .simb{display:none}
 #login.natal .login-marca h2.frase{text-shadow:0 2px 14px rgba(0,0,0,.45)}
+/* painel: "Vence hoje" pulsa suavemente enquanto houver conta de hoje sem pagar */
+@keyframes pulsaHoje{0%,100%{background:var(--surface)}50%{background:#fde3e3}}
+.card.kpi:has(.alerta-hoje){animation:pulsaHoje 2.4s ease-in-out infinite;border-color:#f3b4b4}
+@media (prefers-reduced-motion: reduce){ .card.kpi:has(.alerta-hoje){animation:none;background:#fdecec} }
