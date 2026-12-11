@@ -248,8 +248,8 @@ function assinatura(c){
   const relativo = !c.incapaz && (idadeDe(c.nascimento)??0)>=16;
   return `${c.nome}\n${relativo?flex(c,'assistido','assistida','assistido(a)'):flex(c,'representado','representada','representado(a)')} por ${rep.nome}`;
 }
-window.formCliente = (id, aoSalvar) => {
-  const c = id ? byId(S.clientes,id) : {tipo:'PF',nome:'',genero:'',nacionalidade:'brasileiro(a)',estado_civil:'',profissao:'',rg:'',orgao_rg:'PCMG',documento:'',nascimento:'',telefone:'',email:'',endereco:'',cidade:'',obs:'',ativo:true};
+window.formCliente = (id, aoSalvar, pre) => {
+  const c = id ? byId(S.clientes,id) : {...{tipo:'PF',nome:'',genero:'',nacionalidade:'brasileiro(a)',estado_civil:'',profissao:'',rg:'',orgao_rg:'PCMG',documento:'',nascimento:'',telefone:'',email:'',endereco:'',cidade:'',obs:'',ativo:true}, ...(pre||{})};
   abrirModal(`<h3 style="display:flex;align-items:center;gap:10px">${id?'Editar':'Novo'} cliente<span style="flex:1"></span><button class="btn sm" id="kPjeBtn" type="button" title="Cole o quadro de partes do PJe ou do eproc para preencher nome e CPF/CNPJ">📋 Colar do PJe</button></h3>
   <div class="s4" id="kPjeBox" style="display:none;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:10px 12px;margin-bottom:12px">
     <div class="muted" style="font-size:12.5px;margin-bottom:6px">No PJe, abra os detalhes do processo, selecione o quadro <b>Polo ativo / Polo passivo</b>, copie (Ctrl+C) e cole aqui (Ctrl+V). Depois clique na parte que é este cliente.</div>
