@@ -325,10 +325,13 @@ VIEWS.lancamentos = () => {
   ${foras.length?`<div class="card no-print" style="border-color:#f3c1c1;margin-bottom:14px"><h3 class="neg">${foras.length} lançamento(s) com data fora do normal (antes de 2000)</h3>${foras.map(l=>`<div class="list-item"><span class="grow">${esc(l.descricao)}${sufParc(l)}<br><span class="muted">data ${fdata(l.data)} · vencimento ${fdata(l.vencimento)}</span></span><b>${brl(l.valor)}</b><button class="btn sm pri" onclick="formLanc('${l.id}')">Corrigir</button></div>`).join('')}</div>`:''}
   <label class="chk no-print" style="margin:0 0 12px"><input type="checkbox" ${LF.semCartao?'checked':''} onchange="LF.semCartao=this.checked;lsSet('fbb_lanc_sem_cartao',this.checked?'1':'0');render()"> <b>Ocultar compras no cartão de crédito</b> <span class="muted">(o pagamento da fatura continua aparecendo)</span></label>
   <div class="grid g4" style="margin-bottom:14px">
-    ${(()=>{ const pg=t=>L.filter(l=>l.tipo===t&&l.pago).reduce((a,l)=>a+Number(l.valor),0), real=pg('receita')-pg('despesa'), prev=sum('receita')-sum('despesa');
-      return `<div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(sum('receita'))}</div><div class="sub">${brl(pg('receita'))} recebido</div></div>
-    <div class="card kpi"><div class="lbl">Despesas</div><div class="val">${brl(sum('despesa'))}</div><div class="sub">${brl(pg('despesa'))} pago${acr>0.004?` · ${brl(acr)} em acréscimos`:''}</div></div>
-    <div class="card kpi"><div class="lbl">Saldo realizado</div><div class="val ${real<0?'neg':'pos'}">${brl(real)}</div><div class="sub">recebido − pago · previsto ${brl(prev)}</div></div>`; })()}
+    ${(()=>{ // como no painel: o que é de outra pessoa (ou custa reembolsável) fica fora dos totais, salvo se a caixinha "incluir" estiver marcada
+      const M=inclTerc()?L:L.filter(l=>!ehDeTerc(l)), fora=t=>L.filter(l=>l.tipo===t&&!M.includes(l)).reduce((a,l)=>a+Number(l.valor),0);
+      const sm=t=>M.filter(l=>l.tipo===t).reduce((a,l)=>a+Number(l.valor),0), pg=t=>M.filter(l=>l.tipo===t&&l.pago).reduce((a,l)=>a+Number(l.valor),0), real=pg('receita')-pg('despesa'), prev=sm('receita')-sm('despesa');
+      const nota=t=>fora(t)>0.004?`<br>${brl(fora(t))} de ${S.escopo==='escritorio'?'custas reembolsáveis':'outras pessoas'} fora do total`:'';
+      return `<div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(sm('receita'))}</div><div class="sub">${brl(pg('receita'))} recebido${nota('receita')}</div></div>
+    <div class="card kpi"><div class="lbl">Despesas</div><div class="val">${brl(sm('despesa'))}</div><div class="sub">${brl(pg('despesa'))} pago${acr>0.004?` · ${brl(acr)} em acréscimos`:''}${nota('despesa')}</div></div>
+    <div class="card kpi"><div class="lbl">Saldo realizado</div><div class="val ${real<0?'neg':'pos'}">${brl(real)}</div><div class="sub">recebido − pago · previsto ${brl(prev)}${M.length<L.length?' · sem terceiros':''}</div></div>`; })()}
     <div class="card kpi"><div class="lbl">Em aberto</div><div class="val">${brl(aberto)}</div><div class="sub">${L.length} lançamento(s) no filtro</div></div>
   </div>
   <div class="card" style="padding:0"><div class="tbl-wrap">${tabelaLanc(L)}</div></div>`;
