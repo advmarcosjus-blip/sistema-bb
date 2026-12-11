@@ -76,7 +76,7 @@ VIEWS.p_atendimentos = () => {
   const ord=['novo','atendido','proposta','fechou'], nivel=a=>a.etapa==='perdido' ? ord.indexOf(a.etapa_ant||'novo') : ord.indexOf(a.etapa);
   const funil=ord.map((k,i)=>[k,P.filter(a=>nivel(a)>=i).length]);
   const motivos={}; perd.forEach(a=>{ const k=a.motivo_perda||'Não informado'; motivos[k]=(motivos[k]||0)+1; });
-  const retornos=T.filter(a=>abertoAt(a) && a.retorno && a.retorno<=h).sort((a,b)=>a.retorno.localeCompare(b.retorno));
+  const retornos=T.filter(a=>abertoAt(a) && a.retorno).sort((a,b)=>a.retorno.localeCompare(b.retorno));
   const origens=[...new Set(T.map(a=>a.origem).filter(Boolean))].sort(), areas=[...new Set(T.map(a=>a.area).filter(Boolean))].sort();
   const sel=(id,opts,v)=>`<select id="${id}">${opts.map(([k,t])=>`<option value="${esc(k)}" ${String(v)===String(k)?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
 
@@ -94,7 +94,7 @@ VIEWS.p_atendimentos = () => {
       <div style="height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:4px"><div style="height:100%;width:${w}%;background:${k==='fechou'?'var(--ok)':'#2f6fe0'}"></div></div></div>`; }).join('')}
       <div class="muted" style="font-size:12px">A porcentagem à direita é quantos passaram da etapa anterior para esta.</div></div>
     <div class="card"><h3>Por que não fecharam</h3>${Object.keys(motivos).length?Object.entries(motivos).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`<div class="list-item"><span class="grow">${esc(k)}</span><b>${n}</b><span class="muted" style="font-size:12px;width:46px;text-align:right">${fmtPct(pctAt(n,perd.length))}</span></div>`).join(''):'<div class="empty">Nenhum atendimento perdido no período.</div>'}</div>
-    <div class="card"><h3 class="${retornos.length?'neg':''}">Retornos para fazer</h3>${retornos.length?retornos.slice(0,8).map(a=>`<div class="list-item" style="cursor:pointer" onclick="formAtendimento('${a.id}')"><span class="grow"><b>${esc(a.nome)}</b><br><span class="muted" style="font-size:12px">${esc(ETAPAS_AT[a.etapa]||'')}${a.telefone?' · '+esc(a.telefone):''}</span></span><span class="pill ${a.retorno<h?'late':'wait'}">${a.retorno<h?fdata(a.retorno):'Hoje'}</span></div>`).join('')+(retornos.length>8?`<div class="muted" style="font-size:12px;padding-top:6px">+ ${retornos.length-8}</div>`:''):'<div class="empty">Nenhum retorno pendente.</div>'}</div>
+    <div class="card"><h3 class="${retornos.some(a=>a.retorno<=h)?'neg':''}">Retornos</h3>${retornos.length?retornos.slice(0,8).map(a=>`<div class="list-item" style="cursor:pointer" onclick="formAtendimento('${a.id}')"><span class="grow"><b>${esc(a.nome)}</b><br><span class="muted" style="font-size:12px">${esc(ETAPAS_AT[a.etapa]||'')}${a.telefone?' · '+esc(a.telefone):''}</span></span><span class="pill ${a.retorno<h?'late':a.retorno===h?'wait':'neu'}" title="${a.retorno<h?'Atrasado':''}">${a.retorno===h?'Hoje':(a.retorno<h?'⚠ ':'')+fdata(a.retorno)}</span></div>`).join('')+(retornos.length>8?`<div class="muted" style="font-size:12px;padding-top:6px">+ ${retornos.length-8}</div>`:''):'<div class="empty">Nenhum retorno marcado.<br><span style="font-size:12px">Abra um atendimento e preencha "Retorno (próximo contato)".</span></div>'}</div>
   </div>
   <div class="grid g2" style="margin-bottom:14px">${tabelaConvAt(P,'origem','Conversão por origem')}${tabelaConvAt(P,'area','Conversão por área')}</div>
   <div class="card">
