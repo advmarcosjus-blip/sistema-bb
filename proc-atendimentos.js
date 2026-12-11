@@ -9,6 +9,11 @@ const ORIGENS_AT = ['Indicação de cliente','Indicação de parceiro','Instagra
 const AREAS_AT = ['Previdenciário','Trabalhista','Família','Cível','Consumidor','Criminal','Imobiliário','Tributário','Empresarial','Outro'];
 const MOTIVOS_AT = ['Achou caro','Escolheu outro advogado','Desistiu','Caso sem viabilidade','Não respondeu mais','Outro'];
 const AT = {per:'12m', aba:'aberto', busca:'', origem:'', area:''};
+// telefone: formata enquanto digita — (38) 99999-0000 ou (38) 3222-0000
+function telVivo(v){ const d=v.replace(/\D/g,'').replace(/^55(?=\d{10,11}$)/,'').slice(0,11);
+  if(d.length<=2) return d.length?'('+d:''; if(d.length<=6) return `(${d.slice(0,2)}) ${d.slice(2)}`;
+  if(d.length<=10) return `(${d.slice(0,2)}) ${d.slice(2,6)}-${d.slice(6)}`; return `(${d.slice(0,2)}) ${d.slice(2,7)}-${d.slice(7)}`; }
+const zapAt = t => { const d=String(t||'').replace(/\D/g,''); return d.length>=10&&d.length<=11 ? 'https://wa.me/55'+d : ''; };
 const painelAt = () => lsGet('fbb_at_painel','1')!=='0';
 const abertoAt = a => !['fechou','perdido'].includes(a.etapa);
 // honorários: fixo (pró-labore), êxito (percentual sobre o proveito) ou misto (os dois)
@@ -85,7 +90,9 @@ VIEWS.p_atendimentos = () => {
     ${sel('atPer',[['mes','Este mês'],['3m','Últimos 3 meses'],['6m','Últimos 6 meses'],['12m','Últimos 12 meses'],['ano','Este ano'],['tudo','Desde o início']],AT.per)}
     <span class="muted" style="font-size:12.5px">contados pela data do primeiro contato</span>
     <span class="grow"></span><button class="btn sm" onclick="lsSet('fbb_at_painel',painelAt()?'0':'1');VIEWS.p_atendimentos()">${painelAt()?'▴ Esconder painel':'▾ Mostrar painel'}</button></div>
-  ${!painelAt()?`<div class="card" style="margin-bottom:14px;padding:10px 18px;font-size:13.5px"><b>${P.length}</b> atendimento(s) · <b>${fech.length}</b> fecharam · conversão <b class="${conv?'pos':''}">${fmtPct(conv)}</b>${fin&&valF?` · ${brl(valF)} de pró-labore`:''}${retornos.some(a=>a.retorno<=h)?` · <span class="neg">${retornos.filter(a=>a.retorno<=h).length} retorno(s) para hoje ou atrasado(s)</span>`:''}</div>`:`
+  ${!painelAt()?`<div class="card" style="margin-bottom:14px;padding:10px 18px;font-size:13.5px"><b>${P.length}</b> atendimento(s) · <b>${fech.length}</b> fecharam · conversão <b class="${conv?'pos':''}">${fmtPct(conv)}</b>${fin&&valF?` · ${brl(valF)} de pró-labore`:''}${(()=>{ const at=retornos.filter(a=>a.retorno<h).length, hj=retornos.filter(a=>a.retorno===h).length, px=retornos.length-at-hj;
+      if(!retornos.length) return ' · <span class="muted">nenhum retorno marcado</span>';
+      return ' · retornos: '+[at?`<span class="neg"><b>${at}</b> atrasado(s)</span>`:'', hj?`<b style="color:var(--warn)">${hj}</b> <span style="color:var(--warn)">para hoje</span>`:'', px?`<b>${px}</b> próximo(s)`:''].filter(Boolean).join(', '); })()}</div>`:`
   <div class="grid g4" style="margin-bottom:14px">
     <div class="card kpi">${kpiHtml('Atendimentos',P.length,`${abertos.length} em aberto`)}</div>
     <div class="card kpi">${kpiHtml('Fecharam contrato',fech.length,`${perd.length} não fecharam`,fech.length?'pos':'')}</div>
@@ -119,7 +126,7 @@ VIEWS.p_atendimentos = () => {
       const cli=a.cliente_id?byId(S.clientes,a.cliente_id):null;
       return `<div class="list-item"><span class="pill ${ETAPA_COR[a.etapa]||'neu'}" style="min-width:108px;text-align:center">${ETAPAS_AT[a.etapa]||a.etapa}</span>
         <span class="grow" style="cursor:pointer;min-width:0" onclick="formAtendimento('${a.id}')"><b>${esc(a.nome)}</b>${a.area?` <span class="pill neu">${esc(a.area)}</span>`:''}${cli?` <span class="pill ok" title="Cadastrado como cliente">✔ cliente</span>`:''}<br>
-          <span class="muted" style="font-size:12.5px">${fdata(a.data)}${a.origem?' · '+esc(a.origem):''}${a.telefone?' · '+esc(a.telefone):''}${a.assunto?' · '+esc(a.assunto):''}${a.etapa==='perdido'&&a.motivo_perda?' · '+esc(a.motivo_perda):''}${abertoAt(a)&&a.retorno?` · retorno ${fdata(a.retorno)}`:''}</span></span>
+          <span class="muted" style="font-size:12.5px">${fdata(a.data)}${a.origem?' · '+esc(a.origem):''}${a.telefone?' · '+(zapAt(a.telefone)?`<a href="${zapAt(a.telefone)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir conversa no WhatsApp" style="color:#128c7e">${esc(a.telefone)}</a>`:esc(a.telefone)):''}${a.assunto?' · '+esc(a.assunto):''}${a.etapa==='perdido'&&a.motivo_perda?' · '+esc(a.motivo_perda):''}${abertoAt(a)&&a.retorno?` · retorno ${fdata(a.retorno)}`:''}</span></span>
         ${fin&&valor?`<b style="white-space:nowrap">${valor}</b>`:''}
         ${pode('clientes','editar')&&abertoAt(a)?`${prox?`<button class="btn sm" onclick="etapaAt('${a.id}','${prox}')" title="Avançar para: ${ETAPAS_AT[prox]}">→ ${ETAPAS_AT[prox]}</button>`:''}<button class="btn sm" style="color:var(--ok)" onclick="fecharAt('${a.id}')">Fechou</button><button class="btn sm" onclick="perderAt('${a.id}')">Não fechou</button>`:''}
         ${pode('clientes','editar')&&a.etapa==='fechou'&&!cli?`<button class="btn sm" onclick="cadastrarCliAt('${a.id}')">Cadastrar cliente</button>`:''}
@@ -193,7 +200,7 @@ window.formAtendimento = id => {
   <div class="grid g3" style="gap:0 14px">
     <label class="f" style="grid-column:span 2"><span>Nome *</span><input id="aNome" value="${esc(a.nome)}" placeholder="Nome de quem procurou o escritório"></label>
     <label class="f"><span>Data do primeiro contato</span><input id="aData" type="date" value="${a.data||hoje()}"></label>
-    <label class="f"><span>Telefone / WhatsApp</span><input id="aTel" value="${esc(a.telefone||'')}"></label>
+    <label class="f"><span>Telefone / WhatsApp</span><input id="aTel" type="tel" inputmode="tel" autocomplete="off" placeholder="(38) 99999-0000" value="${esc(a.telefone?telVivo(a.telefone):'')}"></label>
     <label class="f"><span>E-mail</span><input id="aEmail" type="email" value="${esc(a.email||'')}"></label>
     <label class="f"><span>Como chegou ao escritório</span><input id="aOrig" list="aOrigL" value="${esc(a.origem||'')}" placeholder="Escolha ou escreva"><datalist id="aOrigL">${lista(ORIGENS_AT,'origem').map(o=>`<option value="${esc(o)}">`).join('')}</datalist></label>
     <label class="f"><span>Área</span><input id="aArea" list="aAreaL" value="${esc(a.area||'')}" placeholder="Escolha ou escreva"><datalist id="aAreaL">${lista(AREAS_AT,'area').map(o=>`<option value="${esc(o)}">`).join('')}</datalist></label>
@@ -210,6 +217,7 @@ window.formAtendimento = id => {
   <div class="modal-actions">${id&&pode('clientes','excluir')?'<button class="btn danger" id="aDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">${ed?'Cancelar':'Fechar'}</button>${ed?'<button class="btn pri" id="aOk">Salvar</button>':''}</div>`, {largo:true});
   const ajusta=()=>{ const e=$('#aEt').value; $('#wMot').style.display=e==='perdido'?'':'none'; $('#wRet').style.display=['fechou','perdido'].includes(e)?'none':''; if($('#wVF')) $('#wVF').style.display=e==='fechou'&&$('#hTipo').value!=='exito'?'':'none'; $('#wCli').style.display=e==='fechou'||a.cliente_id?'':'none'; };
   if($('#hTipo')){ ligaHon(); $('#hTipo').addEventListener('change',ajusta); }
+  $('#aTel').oninput=e=>{ const el=e.target, fim=el.selectionStart===el.value.length; el.value=telVivo(el.value); if(fim) el.selectionStart=el.selectionEnd=el.value.length; };
   $('#aEt').onchange=ajusta; ajusta(); setTimeout(()=>$('#aNome').focus(),50);
   if(!ed) return;
   $('#aOk').onclick=async()=>{
@@ -219,6 +227,7 @@ window.formAtendimento = id => {
       retorno:$('#aRet').value||null, motivo_perda:$('#aEt').value==='perdido'?($('#aMot').value||null):null, cliente_id:$('#aCli').value||null, obs:$('#aObs').value.trim()||null};
     if($('#hTipo')){ Object.assign(row,lerHon(false)); row.valor_fechado=row.etapa==='fechou'&&row.tipo_honorario!=='exito'?num('#aVF'):null; }
     if(!row.nome){ $('#aErr').textContent='Informe o nome.'; return; }
+    if(row.telefone && ![10,11].includes(row.telefone.replace(/\D/g,'').length)){ $('#aErr').textContent='Telefone incompleto: informe o DDD e o número, ex.: (38) 99999-0000.'; $('#aTel').focus(); return; }
     if(row.etapa==='perdido' && a.etapa!=='perdido') row.etapa_ant=a.etapa==='fechou'?'proposta':a.etapa;
     if(id){ await salvarAt(id,row); }
     else { if(['fechou','perdido'].includes(row.etapa)) row.fechado_em=hoje(); const d=await q(sb.from('atendimentos').insert(row).select()); S.atendimentos.unshift(d[0]); }
