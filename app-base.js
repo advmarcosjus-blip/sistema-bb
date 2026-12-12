@@ -29,7 +29,11 @@ function addMeses(iso, n){
 }
 const ym = iso => iso ? iso.slice(0,7) : '';
 const uuid = () => crypto.randomUUID();
-function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2600); }
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.style.pointerEvents=''; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2600); }
+// aviso com botão "Desfazer" (fica 8 segundos na tela)
+function toastDesfazer(msg, fn){ const t=$('#toast'); t.innerHTML=`${esc(msg)} <button type="button" style="margin-left:10px;background:none;border:1px solid #fff8;color:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;font:inherit;font-weight:700">Desfazer</button>`;
+  t.style.pointerEvents='auto'; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>{ t.classList.remove('show'); t.style.pointerEvents=''; },8000);
+  t.querySelector('button').onclick=async()=>{ clearTimeout(t._h); t.classList.remove('show'); t.style.pointerEvents=''; await fn(); }; }
 function lsGet(k,d){ try{ return localStorage.getItem(k) ?? d; }catch(e){ return d; } }
 function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
 /* filtros recolhíveis: a escolha fica guardada por tela */
@@ -360,16 +364,23 @@ window.confirmarCobranca = id => {
   $('#ccOk').onclick=async()=>{
     const v=Number($('#ccV').value), d=$('#ccD').value; if(!(v>0)||!d){ toast('Informe valor e data.'); return; }
     const upd={previsto:false,valor:v,data:d}; if(c?.tipo==='cartao') upd.vencimento=vencFatura(c,mesFatura(c,d));
+    const antes={previsto:true,valor:l.valor,data:l.data,vencimento:l.vencimento}; let segAntes=[];
     await q(sb.from('lancamentos').update(upd).eq('id',l.id)); Object.assign(l,upd);
     if(l.grupo_id && $('#ccAll').checked && !$('#ccW').classList.contains('hidden')){
       const seg=S.lanc.filter(x=>x.grupo_id===l.grupo_id && x.parcela>l.parcela && !x.pago);
+      segAntes=seg.map(x=>[x,x.valor]);
       if(seg.length){ await q(sb.from('lancamentos').update({valor:v}).in('id',seg.map(x=>x.id))); seg.forEach(x=>x.valor=v); }
     }
-    await sincReembolso(l); fecharModal(); toast('Cobrança confirmada.'); render();
+    await sincReembolso(l); fecharModal(); render();
+    toastDesfazer('Cobrança confirmada.', async()=>{
+      await q(sb.from('lancamentos').update(antes).eq('id',l.id)); Object.assign(l,antes);
+      for(const [x,val] of segAntes){ await q(sb.from('lancamentos').update({valor:val}).eq('id',x.id)); x.valor=val; }
+      await sincReembolso(l); toast('Confirmação desfeita: voltou a ser previsto.'); render(); });
   };
 };
 window.confirmarCobrancasVencidas = ids => confirmar(`Confirmar ${ids.length} cobrança(s) pelos valores previstos?`, async()=>{
-  await q(sb.from('lancamentos').update({previsto:false}).in('id',ids)); S.lanc.filter(x=>ids.includes(x.id)).forEach(x=>x.previsto=false); fecharModal(); toast('Cobranças confirmadas.'); render();
+  await q(sb.from('lancamentos').update({previsto:false}).in('id',ids)); S.lanc.filter(x=>ids.includes(x.id)).forEach(x=>x.previsto=false); fecharModal(); render();
+  toastDesfazer(ids.length+' cobrança(s) confirmada(s).', async()=>{ await q(sb.from('lancamentos').update({previsto:true}).in('id',ids)); S.lanc.filter(x=>ids.includes(x.id)).forEach(x=>x.previsto=true); toast('Confirmação desfeita.'); render(); });
 }, 'Confirmar', 'pri');
 function avisoPrevistos(){
   const P=S.lanc.filter(l=>l.previsto && !l.pago && l.data<=hoje() && l.escopo===S.escopo).sort((a,b)=>a.data.localeCompare(b.data)); if(!P.length) return '';
