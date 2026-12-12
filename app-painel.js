@@ -445,7 +445,7 @@ VIEWS.cartoes = () => {
     return `<div class="grid g3" style="margin-bottom:14px"><div class="card kpi"><div class="lbl">Limite total dos cartões</div><div class="val">${brl(lim)}</div><div class="sub">${cl.length} cartão(ões)${cl.length<cartoes.length?` · ${cartoes.length-cl.length} sem limite cadastrado`:''}</div></div>
       <div class="card kpi"><div class="lbl">Limite usado (hoje)</div><div class="val">${brl(us)}</div></div>
       <div class="card kpi"><div class="lbl">Crédito disponível (hoje)</div><div class="val ${disp<0?'neg':'pos'}">${brl(disp)}</div><div class="sub">soma de todos os cartões</div></div></div>`; })();
-  $('#view').innerHTML = abas + avisoPrevistos() + filtrosFatura(cartoes) + resumoCart + cartoes.filter(c=>!FTF.cartao||c.id===FTF.cartao).map(c=>{
+  $('#view').innerHTML = abas + filtrosFatura(cartoes) + resumoCart + cartoes.filter(c=>!FTF.cartao||c.id===FTF.cartao).map(c=>{
     const todos = S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && meses.includes(mesFatura(c,l.data))).map(l=>({...l,_fat:mesFatura(c,l.data)}))
       .sort((a,b)=>a._fat.localeCompare(b._fat)||a.data.localeCompare(b.data));
     const ehPv=l=>l.previsto&&!l.pago;
