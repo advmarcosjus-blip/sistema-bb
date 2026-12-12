@@ -687,8 +687,9 @@ VIEWS.relatorios = () => {
   ${htmlFluxo(fluxoDoRelatorio(RF, de, ate, escs))}
   <div class="card" style="margin-top:14px;padding:0"><div style="padding:16px 18px 0"><h3>${RF.agrupar==='dre'?'Demonstrativo de resultado':'Resumo por '+AGR[RF.agrupar].toLowerCase()} <span class="muted no-print" style="font-weight:400">${RF.agrupar!=='dre'?'· clique numa linha para filtrar':''}</span></h3></div><div class="tbl-wrap" style="max-height:none">${tabAgr}</div></div>
   <div class="card" style="margin-top:14px;padding:0" id="relDet"><div style="padding:16px 18px 0" class="row"><h3 class="grow">Todos os lançamentos (${L.length})</h3>
-    <select class="no-print" onchange="relSet('ordem',this.value)" style="padding:5px 8px;border:1px solid var(--line);border-radius:6px;margin-bottom:12px"><option value="data" ${RF.ordem==='data'?'selected':''}>Ordenar por data</option><option value="valor" ${RF.ordem==='valor'?'selected':''}>Por valor</option><option value="desc" ${RF.ordem==='desc'?'selected':''}>Por descrição</option></select></div>
-    <div class="tbl-wrap" style="max-height:none">${relTabela(L,ref,ambos)}</div></div>`;
+    <select class="no-print" onchange="relSet('ordem',this.value)" style="padding:5px 8px;border:1px solid var(--line);border-radius:6px;margin-bottom:12px"><option value="data" ${RF.ordem==='data'?'selected':''}>Ordenar por data</option><option value="valor" ${RF.ordem==='valor'?'selected':''}>Por valor</option><option value="desc" ${RF.ordem==='desc'?'selected':''}>Por descrição</option></select>
+    <label class="chk no-print" style="margin:0 0 12px 12px;white-space:nowrap"><input type="checkbox" ${relPorMes()?'checked':''} onchange="lsSet('fbb_rel_mes',this.checked?'1':'0');relAtualizar('rel')"> Separar por mês</label></div>
+    <div class="tbl-wrap" style="max-height:none">${relTabela(L,ref,ambos,relPorMes())}</div></div>`;
 
   // gráfico de evolução (mês a mês, ou ano a ano se o período for longo)
   const datasL=L.map(l=>ref(l)).filter(Boolean).sort();
@@ -770,14 +771,24 @@ function relDRE(L,tR,tD){
     <tr><td><b>Despesas</b></td><td class="num"><b>${brl(tD)}</b></td><td></td></tr>${lin(ag('despesa'),tD)}
     <tr><td><b>Resultado</b></td><td class="num ${tR-tD<0?'neg':'pos'}"><b>${brl(tR-tD)}</b></td><td class="num muted">${tR?((tR-tD)/tR*100).toFixed(1).replace('.',',')+'% das receitas':''}</td></tr></tbody></table>`;
 }
-function relTabela(L,ref,ambos){
+const relPorMes = () => lsGet('fbb_rel_mes','0')==='1';
+function relTabela(L,ref,ambos,porMes){
   if(!L.length) return '<div class="empty">Nenhum lançamento com esses filtros.</div>';
-  return `<table><thead><tr><th>Data</th><th>Vencimento</th><th>Pagamento</th>${ambos?'<th>Área</th>':''}<th>Descrição</th><th>Favorecido</th><th>Categoria</th><th>Conta</th><th>Situação</th><th class="num">Valor</th></tr></thead><tbody>
-  ${L.map(l=>{ const st=statusL(l); const p=byId(S.processos,l.processo_id); const sinal=l.tipo==='despesa'?'−':l.tipo==='transferencia'?'⇄ ':'';
+  const nc=ambos?9:8;
+  // separado por mês: cada mês com um título e o total de receitas, despesas e saldo; dentro do mês, a ordem escolhida
+  const linhas = !porMes ? L.map(l=>linhaRel(l,ambos)).join('') : (()=>{
+    const g={}; L.forEach(l=>{ const k=ym(ref(l)||l.data); (g[k]=g[k]||[]).push(l); });
+    const ks=Object.keys(g).sort(); if(RF.ordem==='data_desc') ks.reverse();
+    return ks.map(k=>{ const M=g[k], r=M.filter(l=>l.tipo==='receita').reduce((s,l)=>s+Number(l.valor),0), d=M.filter(l=>l.tipo==='despesa').reduce((s,l)=>s+Number(l.valor),0);
+      return `<tr class="rel-mes"><td colspan="${nc}" style="background:var(--bg);padding:10px 12px;border-top:2px solid var(--line)"><b style="font-size:14px;text-transform:capitalize">${MESES[+k.slice(5)-1]} ${k.slice(0,4)}</b> <span class="muted" style="font-size:12.5px">· ${M.length} lançamento(s)</span></td>
+        <td class="num" style="background:var(--bg);border-top:2px solid var(--line);white-space:nowrap;font-size:12.5px">${r?`<span class="pos">+${brl(r)}</span><br>`:''}${d?`<span>−${brl(d)}</span><br>`:''}<b class="${r-d<0?'neg':'pos'}">${brl(r-d)}</b></td></tr>`+M.map(l=>linhaRel(l,ambos)).join(''); }).join(''); })();
+  return `<table><thead><tr><th>Data</th><th>Vencimento</th><th>Pagamento</th>${ambos?'<th>Área</th>':''}<th>Descrição</th><th>Favorecido</th><th>Categoria</th><th>Conta</th><th>Situação</th><th class="num">Valor</th></tr></thead><tbody>${linhas}</tbody></table>`;
+}
+function linhaRel(l,ambos){ return [l].map(l=>{ const st=statusL(l); const p=byId(S.processos,l.processo_id); const sinal=l.tipo==='despesa'?'−':l.tipo==='transferencia'?'⇄ ':'';
     return `<tr style="cursor:pointer" onclick="formLanc('${l.id}')"><td>${fdata(l.data)}</td><td>${fdata(l.vencimento)}</td><td>${fdata(l.data_pagamento)}</td>${ambos?`<td>${l.escopo==='pessoal'?'Pessoal':'Escritório'}</td>`:''}
     <td>${esc(l.descricao)}${sufParc(l)}${pillTerc(l)}${l.cliente_id?`<br><span class="muted">${esc(nomeCli(l.cliente_id))}${p?' · '+esc(p.numero||''):''}</span>`:''}</td>
     <td>${esc(nomeFav(l.favorecido_id))}</td><td>${l.tipo==='transferencia'?'<span class="muted">Transferência</span>':esc(nomeCat(l.categoria_id))}</td><td>${esc(nomeContaA(l.conta_id))}${l.tipo==='transferencia'?' → '+esc(nomeContaA(l.conta_destino_id)):''}</td>
-    <td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transf.':st.t}</span></td><td class="num ${l.tipo==='receita'?'pos':''}">${sinal}${brl(l.valor)}${difTxt(l)}</td></tr>`; }).join('')}</tbody></table>`;
+    <td><span class="pill ${l.tipo==='transferencia'?'neu':st.cls}">${l.tipo==='transferencia'?'Transf.':st.t}</span></td><td class="num ${l.tipo==='receita'?'pos':''}">${sinal}${brl(l.valor)}${difTxt(l)}</td></tr>`; })[0];
 }
 window.relLimpar=(ctx='rel')=>{ const ag=FILTROS[ctx].agrupar; Object.assign(FILTROS[ctx],novoFiltro(FILTRO_PADRAO[ctx]),{agrupar:ag, semCartao:FILTROS[ctx].semCartao}); render(); };
 window.exportarRelatorio = (ctx='rel') => {
