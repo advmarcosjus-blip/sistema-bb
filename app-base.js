@@ -9,7 +9,30 @@ if(AMB_TESTE){ document.title='[TESTE] '+document.title; addEventListener('DOMCo
 /* ================================================ */
 
 const VEIO_CONVITE = /type=invite/.test(location.hash);
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+/* Sessão só enquanto o navegador estiver aberto: o login fica guardado na aba (sessionStorage), não no disco.
+   Fechou o navegador (todas as abas), pede a senha de novo. Abas abertas ao mesmo tempo compartilham o login entre si. */
+const SESSAO_ABA = (() => {
+  const ss = window.sessionStorage, bc = 'BroadcastChannel' in window ? new BroadcastChannel('fbb_sessao') : null;
+  // logins antigos guardados no disco (antes desta mudança) são apagados: a partir de agora vale só a sessão
+  try { Object.keys(localStorage).filter(k=>/^sb-.*-auth-token/.test(k)).forEach(k=>localStorage.removeItem(k)); } catch(e){}
+  const esperando = {};
+  if(bc) bc.onmessage = ({data:m}) => {
+    if(!m) return;
+    if(m.t==='pedir'){ const v=ss.getItem(m.k); if(v!=null) bc.postMessage({t:'valor', k:m.k, v, id:m.id}); }
+    else if(m.t==='valor'){ const f=esperando[m.id]; if(f){ delete esperando[m.id]; f(m.v); } }
+    else if(m.t==='set') ss.setItem(m.k, m.v);
+    else if(m.t==='del') ss.removeItem(m.k);
+  };
+  return {
+    getItem(k){ const v=ss.getItem(k); if(v!=null || !bc) return v;
+      // aba nova: pergunta às outras abas abertas se já há login
+      return new Promise(res=>{ const id=Math.random().toString(36).slice(2); const fim=v2=>{ delete esperando[id]; if(v2!=null) ss.setItem(k,v2); res(v2??null); };
+        esperando[id]=fim; bc.postMessage({t:'pedir', k, id}); setTimeout(()=>esperando[id]&&fim(null), 350); }); },
+    setItem(k,v){ ss.setItem(k,v); bc?.postMessage({t:'set', k, v}); },
+    removeItem(k){ ss.removeItem(k); bc?.postMessage({t:'del', k}); },
+  };
+})();
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storage: SESSAO_ABA, persistSession: true } });
 const $ = s => document.querySelector(s);
 // texto como argumento de função dentro de onclick="..." (aspas e barras não quebram o código)
 const jsArg = s => esc(JSON.stringify(String(s ?? '')));
