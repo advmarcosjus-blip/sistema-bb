@@ -812,7 +812,11 @@ window.exportarRelatorio = (ctx='rel') => {
 VIEWS.cadastros = () => {
   $('#view').innerHTML = `<div class="grid g2">
   <div class="card"><div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0">Contas e cartões</h3><button class="btn sm pri" onclick="formConta()">+ Conta</button></div>
-    ${contasE().map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)} ${!c.ativo?'<span class="pill neu">inativa</span>':''}<br><span class="muted">${tipoContaNome(c.tipo)}</span></span>${c.tipo==='cartao'?`<span>${linhaCartao(c)}</span>`:`<b>${brl(saldoConta(c))}</b>`}<button class="btn sm" onclick="formConta('${c.id}')">Editar</button></div>`).join('')||'<div class="empty">Nenhuma conta.</div>'}</div>
+    ${(()=>{ const item=c=>`<div class="list-item"><span class="grow">${esc(c.nome)} ${!c.ativo?'<span class="pill neu">inativa</span>':''}<br><span class="muted">${tipoContaNome(c.tipo)}</span></span>${c.tipo==='cartao'?`<span>${linhaCartao(c)}</span>`:`<b>${brl(saldoConta(c))}</b>`}<button class="btn sm" onclick="formConta('${c.id}')">Editar</button></div>`;
+      const C=contasE(), contas=C.filter(c=>c.tipo!=='cartao'), cartoes=C.filter(c=>c.tipo==='cartao');
+      const tit=t=>`<div class="muted" style="margin:10px 0 2px;font-size:12px;text-transform:uppercase">${t}</div>`;
+      if(!C.length) return '<div class="empty">Nenhuma conta.</div>';
+      return (contas.length?tit('Contas')+contas.map(item).join(''):'')+(cartoes.length?tit('Cartões de crédito')+cartoes.map(item).join(''):''); })()}</div>
   <div class="card"><div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0">Categorias</h3><button class="btn sm pri" onclick="formCat()">+ Categoria</button></div>
     ${['receita','despesa'].map(t=>`<div class="muted" style="margin:10px 0 2px;font-size:12px;text-transform:uppercase">${t==='receita'?'Receitas':'Despesas'}</div>`+catsE(t).map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)}</span><button class="btn sm" onclick="formCat('${c.id}')">Editar</button></div>`).join('')).join('')}</div>
   </div>`;
