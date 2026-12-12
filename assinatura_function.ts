@@ -87,7 +87,13 @@ Deno.serve(async (req) => {
     const expirado = pendentes.length > 0 && new Date(a.expira_em) < new Date();
     const statusGeral = pendentes.length ? (expirado ? "expirado" : "pendente") : docs.some((d) => d.status === "assinado") ? "assinado" : "cancelado";
     const pedeSelfie = !!a.exige_selfie, pedeDoc = !!a.exige_doc;
-    const pedeCodigo = !!a.exige_codigo && !!a.signatario_email && MAIL_OK;
+    const pedeCodigo = !!a.exige_codigo && MAIL_OK;
+    // e-mail do código: o que o escritório cadastrou; se ficou em branco, o próprio cliente informa na hora de assinar
+    const emailFixo = String(a.signatario_email || "").trim().toLowerCase();
+    const emailValido = (e: string) => e.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
+    const emailDoCliente = () => String(body.email || "").trim().toLowerCase();
+    // o código fica amarrado ao e-mail para onde foi enviado
+    const hashCodigo = (cod: string, email: string) => sha256Txt(emailFixo ? cod + ":" + a.id : cod + ":" + a.id + ":" + email);
     const evDe = (d: any) => (Array.isArray(d.eventos) ? d.eventos : []);
     // acrescenta um evento a todos os documentos pendentes do link e grava
     const registrar = async (ev: Record<string, unknown>, extraA: Record<string, unknown> = {}) => {
@@ -117,7 +123,7 @@ Deno.serve(async (req) => {
         titulo: lista.length > 1 ? `${lista.length} documentos` : (lista[0]?.titulo || a.titulo), status: statusGeral,
         signatario: a.signatario_nome, escritorio: ESCRITORIO,
         pede_cpf: !!a.signatario_cpf, pede_nasc: !!a.signatario_nasc, pede_selfie: pedeSelfie, pede_doc: pedeDoc,
-        pede_codigo: pedeCodigo, email_codigo: pedeCodigo ? mascEmail(a.signatario_email) : null,
+        pede_codigo: pedeCodigo, email_codigo: pedeCodigo && emailFixo ? mascEmail(emailFixo) : null, email_informar: pedeCodigo && !emailFixo,
         ancora: a.ancora || a.signatario_nome, codigo: lista[0]?.codigo || a.codigo, assinado_em: lista[0]?.assinado_em || a.assinado_em,
         pdf: lista[0]?.pdf || null, docs: lista, versao: 2,
       });
@@ -131,6 +137,8 @@ Deno.serve(async (req) => {
     // ---------- código de confirmação por e-mail ----------
     if (acao === "enviar_codigo") {
       if (!pedeCodigo) return json({ erro: "Este documento não usa código por e-mail." }, 400);
+      const para = emailFixo || emailDoCliente();
+      if (!emailValido(para)) return json({ erro: "Digite um e-mail válido para receber o código." }, 400);
       if (a.codigo_email_enviado && Date.now() - new Date(a.codigo_email_enviado).getTime() < 55 * 1000) return json({ erro: "Aguarde um minuto para pedir outro código." }, 429);
       const n = new Uint32Array(1); crypto.getRandomValues(n);
       const cod = String(n[0] % 1000000).padStart(6, "0");
@@ -140,17 +148,17 @@ Deno.serve(async (req) => {
         const nodemailer = (await import("npm:nodemailer@6.9.14")).default;   // só carrega quando precisa enviar
         const tx = nodemailer.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user: MAIL_USER, pass: MAIL_PASS } });
         await tx.sendMail({
-          from: `"${ESCRITORIO}" <${MAIL_USER}>`, to: a.signatario_email,
+          from: `"${ESCRITORIO}" <${MAIL_USER}>`, to: para,
           subject: `Código para assinar: ${cod}`,
           text: `Olá, ${a.signatario_nome}.\n\nSeu código de confirmação para assinar ${pendentes.length > 1 ? "os documentos" : "o documento"} "${titulos}" é:\n\n${cod}\n\nEle vale por 15 minutos. Se você não pediu este código, ignore esta mensagem.\n\n${ESCRITORIO}`,
         });
       } catch (e) {
         return json({ erro: "Não foi possível enviar o e-mail agora. Tente de novo em instantes." }, 502);
       }
-      await registrar({ t: agora.toISOString(), e: "codigo_enviado", ip, ua, para: mascEmail(a.signatario_email) }, {
-        codigo_email_hash: await sha256Txt(cod + ":" + a.id), codigo_email_expira: new Date(agora.getTime() + 15 * 60 * 1000).toISOString(), codigo_email_enviado: agora.toISOString(),
+      await registrar({ t: agora.toISOString(), e: "codigo_enviado", ip, ua, para: mascEmail(para) }, {
+        codigo_email_hash: await hashCodigo(cod, para), codigo_email_expira: new Date(agora.getTime() + 15 * 60 * 1000).toISOString(), codigo_email_enviado: agora.toISOString(),
       });
-      return json({ ok: true, para: mascEmail(a.signatario_email) });
+      return json({ ok: true, para: mascEmail(para) });
     }
 
     // ---------- assinar ----------
@@ -169,7 +177,9 @@ Deno.serve(async (req) => {
         const c = so(body.codigo_email);
         if (!a.codigo_email_hash) return json({ erro: "Peça o código de confirmação no botão \"Enviar código\"." }, 400);
         if (!a.codigo_email_expira || new Date(a.codigo_email_expira) < new Date()) return json({ erro: "O código expirou. Peça um novo." }, 400);
-        if ((await sha256Txt(c + ":" + a.id)) !== a.codigo_email_hash) return falha("O código de confirmação não confere.");
+        const emailUsado = emailFixo || emailDoCliente();
+        if (!emailValido(emailUsado) || (await hashCodigo(c, emailUsado)) !== a.codigo_email_hash) return falha("O código de confirmação não confere.");
+        a.signatario_email = emailUsado;   // e-mail confirmado: vai para o registro de assinatura
       }
       // fotos de identificação: obrigatórias quando o escritório pediu
       const selfie = dataUrl(body.selfie), docF = dataUrl(body.doc_frente), docV = dataUrl(body.doc_verso);
@@ -313,7 +323,7 @@ Deno.serve(async (req) => {
           ip, ua, geo: body.geo || null, posicoes: pos.length, tela: body.tela || null, modo: digitada ? "digitada" : "desenhada", estilo: body.estilo || null,
           fotos, lote: a.lote || null,
         };
-        await admin.from("assinaturas").update({ status: "assinado", assinado_em: agora.toISOString(), arquivo_assinado: caminho, hash_assinado: hashFinal, evidencias: evid, eventos })
+        await admin.from("assinaturas").update({ status: "assinado", assinado_em: agora.toISOString(), arquivo_assinado: caminho, hash_assinado: hashFinal, evidencias: evid, eventos, ...(pedeCodigo ? { signatario_email: a.signatario_email } : {}) })
           .eq("id", d.id).eq("status", "pendente");
         resultado.push({ titulo: d.titulo, codigo: d.codigo, pdf: await urlAssinada(caminho) });
       }

@@ -135,7 +135,9 @@ function telaAssinar(){
       <div class="estilos" id="estilos"></div>
     </div>
     ${INFO.pede_codigo?`<div style="margin:16px 0 4px"><b style="font-size:14.5px;display:block;margin-bottom:4px">Código de confirmação</b>
-      <div class="muted" style="margin-bottom:8px">Para confirmar que é você, enviamos um código de 6 números para <b>${esc(INFO.email_codigo)}</b>.</div>
+      ${INFO.email_informar?`<div class="muted" style="margin-bottom:8px">Para confirmar que é você, digite seu e-mail e clique em <b>Enviar código</b>. Você vai receber um código de 6 números.</div>
+      <input id="emailCli" type="email" inputmode="email" autocomplete="email" placeholder="seuemail@exemplo.com" style="margin-bottom:8px;max-width:420px">`
+      :`<div class="muted" style="margin-bottom:8px">Para confirmar que é você, enviamos um código de 6 números para <b>${esc(INFO.email_codigo)}</b>.</div>`}
       <div class="row" style="gap:8px;align-items:stretch"><input id="codEmail" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" style="max-width:150px;letter-spacing:4px;font-size:18px;text-align:center"><button class="sec" id="envCod" type="button">Enviar código</button></div>
       <div class="muted" id="codMsg" style="margin-top:6px;min-height:1em"></div></div>`:''}
     <label class="chk"><input type="checkbox" id="aceite"><span style="display:inline;color:var(--ink);font-size:14px">${DOCS.length>1?`Li os ${DOCS.length} documentos e concordo em assiná-los eletronicamente.`:'Li o documento e concordo em assiná-lo eletronicamente.'} Declaro que sou ${esc(INFO.signatario)} e que esta assinatura tem a mesma validade da minha assinatura de próprio punho (MP 2.200-2/2001, art. 10, § 2º, e Lei 14.063/2020).</span></label>
@@ -147,7 +149,9 @@ function telaAssinar(){
   if($('#envCod')){ let espera=0, tmr=null;
     $('#codEmail').addEventListener('input',e=>{ e.target.value=e.target.value.replace(/\D/g,'').slice(0,6); });
     $('#envCod').onclick=async()=>{ const b=$('#envCod'); if(espera>0) return; b.disabled=true; $('#codMsg').textContent='Enviando...';
-      try{ const r=await chamar({acao:'enviar_codigo'}); $('#codMsg').textContent='Código enviado para '+r.para+'. Confira também a caixa de spam.'; espera=60;
+      const em=$('#emailCli') ? $('#emailCli').value.trim().toLowerCase() : '';
+      if($('#emailCli') && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em)){ $('#codMsg').textContent='Digite um e-mail válido.'; b.disabled=false; $('#emailCli').focus(); return; }
+      try{ const r=await chamar({acao:'enviar_codigo', email:em}); $('#codMsg').textContent='Código enviado para '+r.para+'. Confira também a caixa de spam.'; espera=60;
         tmr=setInterval(()=>{ espera--; b.textContent= espera>0?`Reenviar (${espera}s)`:'Reenviar código'; if(espera<=0){ clearInterval(tmr); b.disabled=false; } },1000); $('#codEmail').focus(); }
       catch(e){ $('#codMsg').textContent=e.message; b.disabled=false; } };
   }
@@ -200,7 +204,7 @@ function telaAssinar(){
     const b=$('#assinar'); b.disabled=true; b.textContent='Assinando...'; er('');
     let geo=null; try{ geo=await new Promise(ok=>{ if(!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy}),()=>ok(null),{timeout:8000,maximumAge:60000}); }); }catch(e){}
     try{
-      const r=await chamar({acao:'assinar',nome,cpf:$('#cpf')?.value||'',nasc:$('#nasc')?.value||'',imagem:img,posicoes:POSD[0]||[],posicoes_docs:POSD,geo,aceite:true,codigo_email:$('#codEmail')?.value||'',modo:MODO==='digitar'?'digitada':'desenhada',estilo:MODO==='digitar'?ESTILO:'',selfie:FOTOS.selfie||null,doc_frente:FOTOS.doc_frente||null,doc_verso:FOTOS.doc_verso||null,tela:`${screen.width}x${screen.height}`});
+      const r=await chamar({acao:'assinar',nome,cpf:$('#cpf')?.value||'',nasc:$('#nasc')?.value||'',imagem:img,posicoes:POSD[0]||[],posicoes_docs:POSD,geo,aceite:true,codigo_email:$('#codEmail')?.value||'', email:$('#emailCli')?.value.trim().toLowerCase()||'',modo:MODO==='digitar'?'digitada':'desenhada',estilo:MODO==='digitar'?ESTILO:'',selfie:FOTOS.selfie||null,doc_frente:FOTOS.doc_frente||null,doc_verso:FOTOS.doc_verso||null,tela:`${screen.width}x${screen.height}`});
       telaFim(r.docs||[{titulo:INFO.titulo,pdf:r.pdf,codigo:r.codigo}]);
     }catch(e){ er(e.message); b.disabled=false; b.textContent=TXT_BT; }
   };
