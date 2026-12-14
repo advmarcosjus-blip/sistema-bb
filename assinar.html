@@ -220,7 +220,7 @@ function telaFim(docs, ja){
   try{
     INFO=await chamar({acao:'abrir'});
     // servidor desatualizado: não pede selfie/foto nem separa os documentos; melhor parar do que assinar errado
-    if(!Array.isArray(INFO.docs)){ $('#app').innerHTML=`<div class="card okbox"><div class="ic">⚠️</div><h1>Assinatura temporariamente indisponível</h1><p class="muted">O sistema de assinatura do escritório está sendo atualizado. Tente de novo mais tarde ou fale com o escritório.</p></div>`; return; }
+    if(!Array.isArray(INFO.docs) || !(INFO.versao>=3)){ $('#app').innerHTML=`<div class="card okbox"><div class="ic">⚠️</div><h1>Assinatura temporariamente indisponível</h1><p class="muted">O sistema de assinatura do escritório está sendo atualizado. Tente de novo mais tarde ou fale com o escritório.</p></div>`; return; }
     DOCS=INFO.docs.length?INFO.docs:[{titulo:INFO.titulo,pdf:INFO.pdf,codigo:INFO.codigo,status:INFO.status}];
     TXT_BT=DOCS.length>1?`Assinar os ${DOCS.length} documentos`:'Assinar documento';
     if(INFO.status==='assinado') return telaFim(DOCS.filter(d=>d.status==='assinado'), true);

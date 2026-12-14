@@ -34,7 +34,7 @@ window.carregarAssinaturas = async () => {
 
 // lista organizada por cliente; documentos enviados no mesmo link ficam juntos
 const assLinha = (a, noLote) => { const st=assStatus(a), [t,c]=ASS_ST[st]; const nAb=(a.eventos||[]).filter(e=>e.e==='visualizou').length;
-  return `<tr><td${noLote?' style="padding-left:26px"':''}>${fdata(a.created_at.slice(0,10))}</td><td><b>${esc(a.titulo)}</b>${a.exige_selfie?' <span title="Exige selfie">🤳</span>':''}${a.exige_doc?' <span title="Exige foto do documento">🆔</span>':''}${a.exige_codigo?' <span title="Código por e-mail">📧</span>':''}</td>
+  return `<tr><td${noLote?' style="padding-left:26px"':''}>${fdata(a.created_at.slice(0,10))}</td><td><b>${esc(a.titulo)}</b>${a.exige_selfie?' <span title="Exige selfie">🤳</span>':''}${a.exige_doc?' <span title="Exige foto do documento">🆔</span>':''}${a.exige_codigo?' <span title="Código por e-mail">📧</span>':''}${!a.exige_selfie&&!a.exige_doc?' <span class="pill late" style="font-size:11px;padding:1px 7px" title="Sem selfie e sem foto do documento: só o desenho da assinatura">⚠ sem verificação</span>':''}</td>
     <td>${esc(a.signatario_nome)}${a.signatario_contato?`<br><span class="muted" style="font-size:12.5px">${esc(a.signatario_contato)}</span>`:''}</td>
     <td><span class="pill ${c}">${t}</span>${a.assinado_em?`<br><span class="muted" style="font-size:12px">${new Date(a.assinado_em).toLocaleString('pt-BR')}</span>`:st==='pendente'?`<br><span class="muted" style="font-size:12px">${nAb?`abriu ${nAb} ${nAb>1?'vezes':'vez'}`:'ainda não abriu'}</span>`:''}</td>
     <td style="font-family:monospace">${esc(a.codigo)}</td>
@@ -91,6 +91,9 @@ window.assEnviar = id => {
   const oque=varios?`os documentos abaixo:\n${lote.map(x=>'• '+x.titulo).join('\n')}`:`o documento "${a.titulo}":`;
   const msg=`Olá, ${primeiro}! Aqui é do escritório Barbosa e Biondi Advogados. Segue o link para você conferir e assinar eletronicamente ${oque}\n\n${link}\n\nO link é pessoal e vale até ${new Date(a.expira_em).toLocaleDateString('pt-BR')}. Qualquer dúvida, estamos à disposição.`;
   abrirModal(`<h3>Enviar link de assinatura</h3><p><b>${varios?lote.map(x=>esc(x.titulo)).join(' · '):esc(a.titulo)}</b> · ${esc(a.signatario_nome)}</p>${varios?`<p class="muted" style="font-size:12.5px">Um link só para os ${lote.length} documentos: o cliente assina uma vez e cada documento fica separado, com seu próprio registro de assinatura.</p>`:''}
+    ${(()=>{ const ex=[a.exige_selfie?'🤳 selfie':'',a.exige_doc?'🆔 foto do documento':'',a.exige_codigo?'📧 código por e-mail':''].filter(Boolean);
+      return ex.length ? `<div style="background:#e5f4e8;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px">O cliente <b>só consegue assinar</b> com: ${ex.join(' · ')}</div>`
+        : `<div style="background:#fde8e8;color:#b42318;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px"><b>⚠ Sem verificação de identidade:</b> o cliente assina só com o desenho da assinatura.</div>`; })()}
     <label class="f"><span>Link exclusivo do signatário</span><input id="asLink" value="${esc(link)}" readonly onclick="this.select()"></label>
     <label class="f"><span>Mensagem</span><textarea id="asMsg" rows="6">${esc(msg)}</textarea></label>
     <div class="muted" style="font-size:12.5px;margin-bottom:8px">O link é pessoal: envie só para o próprio signatário (WhatsApp ou e-mail cadastrados).</div>
@@ -101,7 +104,7 @@ window.assEnviar = id => {
 
 window.assDetalhes = id => {
   const a=byId(S.assinaturas,id), st=assStatus(a), cli=byId(S.clientes,a.cliente_id);
-  const nomeEv={criado:'Enviado para assinatura',visualizou:'Signatário abriu o documento',tentativa_recusada:'Tentativa recusada',assinou:'Assinado',cancelado:'Cancelado',onedrive:'Copiado para o OneDrive'};
+  const nomeEv={criado:'Enviado para assinatura',visualizou:'Signatário abriu o documento',tentativa_recusada:'Tentativa recusada',assinou:'Assinado',cancelado:'Cancelado',onedrive:'Copiado para o OneDrive',codigo_enviado:'Código enviado por e-mail'};
   abrirModal(`<h3>${esc(a.titulo)}</h3>
     <p><span class="pill ${ASS_ST[st][1]}">${ASS_ST[st][0]}</span> · código <b style="font-family:monospace">${esc(a.codigo)}</b>${cli?` · ${esc(nomeCliExib(cli))}`:''}</p>
     <p class="muted" style="font-size:13px">Signatário: ${esc(a.signatario_nome)}${a.signatario_contato?' · '+esc(a.signatario_contato):''} · válido até ${new Date(a.expira_em).toLocaleDateString('pt-BR')}</p>
@@ -150,9 +153,9 @@ window.novaAssinatura = (pre={}) => {
     <label class="f"><span>Data de nascimento (2º fator, opcional)</span><input id="naNasc" type="date"></label>
     <label class="f"><span>Validade do link (dias)</span><input id="naDias" type="number" min="1" max="90" value="15"></label>
     <div class="s2" style="margin:2px 0 8px"><div class="muted" style="font-size:12.5px;margin-bottom:6px">Exigir do signatário, além da assinatura:</div>
-      <label class="chk" style="margin-bottom:6px"><input type="checkbox" id="naSelfie" ${lsGet('fbb_ass_selfie')==='1'?'checked':''}> Selfie (foto do rosto no momento da assinatura)</label>
-      <label class="chk" style="margin-bottom:6px"><input type="checkbox" id="naDoc" ${lsGet('fbb_ass_doc')==='1'?'checked':''}> Foto do documento de identidade (RG ou CNH)</label>
-      <label class="chk" style="margin-bottom:0"><input type="checkbox" id="naCod" ${lsGet('fbb_ass_cod')!=='0'?'checked':''}> Código de confirmação enviado ao e-mail do signatário</label>
+      <label class="chk" style="margin-bottom:6px"><input type="checkbox" id="naSelfie" checked> Selfie (foto do rosto no momento da assinatura)</label>
+      <label class="chk" style="margin-bottom:6px"><input type="checkbox" id="naDoc" checked> Foto do documento de identidade (RG ou CNH)</label>
+      <label class="chk" style="margin-bottom:0"><input type="checkbox" id="naCod" checked> Código de confirmação enviado ao e-mail do signatário</label>
       <label class="f" id="wNaEmail" style="margin:8px 0 0;max-width:420px"><span>E-mail que recebe o código (opcional)</span><input id="naEmail" type="email" placeholder="Em branco: o cliente digita o e-mail dele ao assinar"></label></div>
   </div>
   <div class="muted" style="font-size:12.5px">O que for marcado acima é obrigatório: o cliente não consegue assinar sem cumprir. A assinatura entra acima do nome do cliente nos blocos de assinatura e cada PDF assinado ganha carimbo em todas as páginas e uma página de registro com IP, data e hora, dispositivo, fotos de identificação e código de verificação.</div>
@@ -170,6 +173,7 @@ window.novaAssinatura = (pre={}) => {
     $('#naProc').innerHTML='<option value="">—</option>'+S.processos.filter(p=>c&&p.cliente_id===c.id).map(p=>`<option value="${p.id}" ${p.id===pre.processo_id?'selected':''}>${esc(p.numero||p.acao||'')}</option>`).join(''); };
   $('#naCli').onchange=preencher; preencher();
   const visEmail=()=>$('#wNaEmail').style.display=$('#naCod').checked?'':'none'; $('#naCod').onchange=visEmail; visEmail();
+  ['#naSelfie','#naDoc','#naCod'].forEach(k=>$(k).addEventListener('change',()=>{ delete $('#naOk').dataset.semOk; $('#naOk').textContent='Criar link de assinatura'; $('#naErr').textContent=''; }));
   $('#naOk').onclick=async()=>{
     const err=m=>{ $('#naErr').textContent=m; };
     const cli=byId(S.clientes,$('#naCli').value), nome=$('#naNome').value.trim();
@@ -181,6 +185,11 @@ window.novaAssinatura = (pre={}) => {
     const cpf=soDig($('#naCpf').value); if(cpf && cpf.length!==11 && cpf.length!==14) return err('CPF inválido.');
     const exCod=$('#naCod').checked, email=$('#naEmail').value.trim().toLowerCase();
     if(exCod && email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return err('E-mail inválido. Corrija ou deixe em branco para o cliente informar o dele ao assinar.');
+    const exS=$('#naSelfie').checked, exD=$('#naDoc').checked;
+    const sem=[!exS?'selfie':'',!exD?'foto do documento':'',!exCod?'código por e-mail':''].filter(Boolean);
+    const assin=sem.join('|');
+    if(sem.length && $('#naOk').dataset.semOk!==assin){ $('#naOk').dataset.semOk=assin; setTimeout(()=>{ const x=$('#naOk'); if(x&&x.dataset.semOk===assin) x.textContent='Criar mesmo assim'; },60);   // depois da trava de clique duplo, que restaura o texto
+      return err(`⚠ Atenção: o cliente vai poder assinar SEM ${sem.join(', ')}. Se foi sem querer, marque a caixinha. Para criar assim mesmo, clique em "Criar mesmo assim".`); }
     const b=$('#naOk'); b.disabled=true; b.textContent='Enviando...';
     const dias=Math.min(90,Math.max(1,Number($('#naDias').value)||15)), expira=new Date(Date.now()+dias*864e5).toISOString();
     const rows=[], paths=[];
@@ -193,15 +202,15 @@ window.novaAssinatura = (pre={}) => {
         paths.push(path);
         const row={id,cliente_id:cli.id,processo_id:$('#naProc').value||null,titulo:tits[i],token:tokenAleatorio(),codigo:codigoCurto(),arquivo_original:path,hash_original:hash,ancora:cli.nome,
           signatario_nome:nome,signatario_cpf:cpf||null,signatario_nasc:$('#naNasc').value||null,signatario_contato:$('#naCont').value.trim()||null,expira_em:expira,
-          exige_selfie:$('#naSelfie').checked, exige_doc:$('#naDoc').checked, exige_codigo:exCod, signatario_email:exCod&&email?email:null,
+          exige_selfie:exS, exige_doc:exD, exige_codigo:exCod, signatario_email:exCod&&email?email:null,
           eventos:[{t:new Date().toISOString(),e:'criado',por:S.user.email}]};
         if(DOCS.length>1){ row.lote=rows[0]?.id||id; row.ordem=i; }
         const ins=await sb.from('assinaturas').insert(row).select('*');
         if(ins.error) return desfaz(/lote|ordem/.test(ins.error.message)?'Para enviar vários documentos no mesmo link, rode antes a migração 49 no Supabase.':'Falha ao criar: '+ins.error.message);
-        rows.push(ins.data[0]);
+        const g=ins.data[0]; rows.push(g);
+        if(!!g.exige_selfie!==exS || !!g.exige_doc!==exD || !!g.exige_codigo!==exCod) return desfaz('O banco não gravou as exigências de verificação. Nada foi criado. Rode a migração 49 no Supabase e tente de novo.');
       }
     }catch(e){ return desfaz('Não consegui ler o PDF: '+(e.message||e)); }
-    lsSet('fbb_ass_selfie',$('#naSelfie').checked?'1':'0'); lsSet('fbb_ass_doc',$('#naDoc').checked?'1':'0'); lsSet('fbb_ass_cod',exCod?'1':'0');
     S.assinaturas=rows.slice().reverse().concat(S.assinaturas||[]);
     if(S.view==='p_assinaturas') render();
     assEnviar(rows[0].id);

@@ -86,8 +86,15 @@ Deno.serve(async (req) => {
     const pendentes = docs.filter((d) => d.status === "pendente");
     const expirado = pendentes.length > 0 && new Date(a.expira_em) < new Date();
     const statusGeral = pendentes.length ? (expirado ? "expirado" : "pendente") : docs.some((d) => d.status === "assinado") ? "assinado" : "cancelado";
-    const pedeSelfie = !!a.exige_selfie, pedeDoc = !!a.exige_doc;
-    const pedeCodigo = !!a.exige_codigo && MAIL_OK;
+    // exigências: se QUALQUER documento do link exige, o link inteiro exige (nunca afrouxa por diferença entre linhas)
+    const todos = docs.filter((d) => d.status !== "cancelado");
+    const pedeSelfie = todos.some((d) => !!d.exige_selfie), pedeDoc = todos.some((d) => !!d.exige_doc);
+    const exigeCodigo = todos.some((d) => !!d.exige_codigo);
+    const pedeCodigo = exigeCodigo;
+    // código exigido mas e-mail do escritório não configurado: bloqueia em vez de deixar assinar sem o código
+    if (exigeCodigo && !MAIL_OK && (acao === "abrir" || acao === "assinar" || acao === "enviar_codigo")) {
+      return json({ erro: "Assinatura temporariamente indisponível: o envio do código por e-mail não está configurado. Fale com o escritório.", indisponivel: true }, 503);
+    }
     // e-mail do código: o que o escritório cadastrou; se ficou em branco, o próprio cliente informa na hora de assinar
     const emailFixo = String(a.signatario_email || "").trim().toLowerCase();
     const emailValido = (e: string) => e.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
@@ -125,7 +132,7 @@ Deno.serve(async (req) => {
         pede_cpf: !!a.signatario_cpf, pede_nasc: !!a.signatario_nasc, pede_selfie: pedeSelfie, pede_doc: pedeDoc,
         pede_codigo: pedeCodigo, email_codigo: pedeCodigo && emailFixo ? mascEmail(emailFixo) : null, email_informar: pedeCodigo && !emailFixo,
         ancora: a.ancora || a.signatario_nome, codigo: lista[0]?.codigo || a.codigo, assinado_em: lista[0]?.assinado_em || a.assinado_em,
-        pdf: lista[0]?.pdf || null, docs: lista, versao: 2,
+        pdf: lista[0]?.pdf || null, docs: lista, versao: 3,
       });
     }
 
