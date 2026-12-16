@@ -66,8 +66,9 @@ VIEWS.p_documentos = () => {
     <div class="err" id="dPErr"></div></div>
   <div class="card" id="dCtrBox"><h3>3. Dados do contrato</h3><div class="muted">Escolha um contrato à esquerda para preencher valores e condições.</div></div>
   </div></div>
-  <div class="card" style="margin-top:14px"><div class="row"><span class="grow" id="dResumo" class="muted"></span>
-    <label class="chk" style="margin:0 12px 0 0" id="dLancW"><input type="checkbox" id="dLanc" checked> Lançar honorários do contrato no financeiro</label>
+  <div class="card" style="margin-top:14px"><div class="row" style="flex-wrap:wrap;row-gap:10px;align-items:flex-end"><span class="grow" id="dResumo" class="muted"></span>
+    <label class="chk" style="margin:0 12px 10px 0;white-space:nowrap" id="dLancW"><input type="checkbox" id="dLanc" checked> Lançar honorários do contrato no financeiro</label>
+    <label class="f" id="dDeclW" style="margin:0 12px 0 0;min-width:240px"><span>Honorários declarados (tributáveis)?</span><select id="dDecl"><option value="">Escolha...</option><option value="sim">Sim, declarado (emitir nota fiscal)</option><option value="nao">Não declarado</option></select></label>
     <label class="f" id="dDescFinW" style="margin:0 12px 0 0;min-width:300px;flex:1 1 300px"><span>Descrição no financeiro</span><input id="dDescFin" maxlength="120" placeholder="Ex.: Ação de cobrança · 0000000-00.0000.8.13.0000"></label>
     <button class="btn" id="dSalvar" title="Registra o contrato e os lançamentos no financeiro sem gerar o documento (ex.: contrato antigo, feito fora do sistema)">💾 Salvar sem gerar documento</button><button class="btn" id="dAss" title="Gera o PDF e cria o link para o cliente assinar eletronicamente">✍ Enviar para assinatura</button><button class="btn" id="dPdf">Baixar PDF</button><button class="btn pri" id="dWord">Baixar Word</button></div>
     <p class="muted" style="font-size:12.5px;margin:8px 0 0">Cada documento sai num arquivo Word separado, idêntico ao modelo. O PDF é convertido pelo próprio Word on-line, no seu OneDrive; na primeira vez a Microsoft pede login e autorização.</p><div class="err" id="dErr"></div></div>`;
@@ -109,6 +110,8 @@ VIEWS.p_documentos = () => {
     $('#dCtrBox').prepend(av);
     $('#dSalvar').textContent='💾 Salvar alterações'; $('#dSalvar').title='Atualiza o contrato e refaz as parcelas em aberto, sem gerar documento';
     $('#dLanc').checked = L.length>0 || !k.total;
+    // declarado: o que foi escolhido no contrato; contratos antigos, pelo que está nos lançamentos
+    $('#dDecl').value = d.declarado==='sim'||d.declarado==='nao' ? d.declarado : L.length ? (L.some(l=>l.declarado)?'sim':'nao') : ''; visDecl();
     if(d.desc_fin){ $('#dDescFin').value=d.desc_fin; $('#dDescFin').dataset.manual='1'; } else { delete $('#dDescFin').dataset.manual; sugerirDescFin(); }
     modalSujo=false;
   }
@@ -142,10 +145,14 @@ VIEWS.p_documentos = () => {
   const sugerirDescFin=()=>{ const i=$('#dDescFin'); if(!i || i.dataset.manual) return; i.value=descCurtaContrato($('#c_objeto')?.value || (typeof itensDigitados==='function'?itensDigitados()[0]?.descricao:''), byId(S.processos,$('#dProc').value)?.numero); };
   $('#dDescFin').oninput=()=>{ $('#dDescFin').dataset.manual=$('#dDescFin').value.trim()?'1':''; if(!$('#dDescFin').dataset.manual) sugerirDescFin(); };
   document.addEventListener('input',e=>{ if(e.target.id==='c_objeto' || e.target.closest?.('#cItens')) sugerirDescFin(); });
-  let ctrTags=new Set();
+  // declarado ou não: só aparece quando os honorários vão para o financeiro
+  function visDecl(){ const mid=document.querySelector('input[name=dCtr]:checked')?.value; $('#dDeclW')?.classList.toggle('hidden',!mid || !ehDono() || !$('#dLanc')?.checked); }
+  $('#dLanc').addEventListener('change',visDecl); visDecl();
+  $('#dDecl').onchange=()=>{ $('#dDecl').style.borderColor=''; };
+  var ctrTags=new Set(); // var: a tela pode chamar montaCtr antes desta linha (cliente já escolhido)
   async function montaCtr(){
     const mid=document.querySelector('input[name=dCtr]:checked')?.value; const box=$('#dCtrBox');
-    $('#dLancW').classList.toggle('hidden',!mid || !ehDono()); $('#dDescFinW').classList.toggle('hidden',!mid || !ehDono());
+    $('#dLancW').classList.toggle('hidden',!mid || !ehDono()); $('#dDescFinW').classList.toggle('hidden',!mid || !ehDono()); visDecl();
     if(!mid){ box.innerHTML='<h3>3. Dados do contrato</h3><div class="muted">Escolha um contrato à esquerda para preencher valores e condições.</div>'; ctrTags=new Set(); return; }
     const m=byId(S.modelos,mid); box.innerHTML='<h3>3. Dados do contrato</h3><div class="muted">Carregando modelo...</div>';
     ctrTags=tagsDoModelo(await baixarModelo(m));
@@ -200,6 +207,7 @@ VIEWS.p_documentos = () => {
     ctrTags.forEach(t=>{ const el=$('#c_'+t); if(el && el.type!=='date' && el.type!=='number') d[t]=el.value.trim(); });
     d.inst_sufixo=instSufixo(d.instancias);
     if($('#dDescFin')) d.desc_fin=$('#dDescFin').value.trim();
+    d.declarado=$('#dDecl')?.value||'';
     if(ctrTags.has('itens')){
       const it=itensDigitados(); const sub=it.reduce((s,i)=>s+i.valor,0), desc=Number($('#c_desconto').value)||0, tot=Math.max(0,sub-desc);
       const ent=Number($('#c_entrada').value)||0, n=Number($('#c_n_parcelas').value)||0, vp=Number($('#c_valor_parcela').value)||0;
@@ -217,6 +225,10 @@ VIEWS.p_documentos = () => {
       const dif=d._ent>0 && fe && fe.toLowerCase()!==fp.toLowerCase();
       d.forma_pagamento = dif ? `entrada: ${fe}${d._ne>1?' em '+d._ne+'x':''}${d._n?'; parcelas: '+(fp||'—'):''}` : (fp || (d._ent>0&&fe?fe:''));
     }
+    // antes de mandar para o financeiro: os honorários são declarados (nota fiscal) ou não?
+    if(document.querySelector('input[name=dCtr]:checked') && ehDono() && $('#dLanc')?.checked && d._tot>0 && !d.declarado){
+      $('#dDecl').style.borderColor='var(--bad)'; $('#dDecl').scrollIntoView({block:'center'});
+      throw new Error('Informe se os honorários deste contrato são declarados (com nota fiscal) ou não declarados.'); }
     return d;
   }
   async function gerar(modoPdf){
@@ -269,12 +281,12 @@ VIEWS.p_documentos = () => {
         const L=lancsDoContrato(kEd); manter=L.filter(l=>l.pago || (l.efi_charge_id && !['canceled','expired'].includes(l.boleto_status)));
         const apagar=L.filter(l=>!manter.includes(l)).map(l=>l.id);
         if(apagar.length){ await q(sb.from('lancamentos').delete().in('id',apagar)); S.lanc=S.lanc.filter(l=>!apagar.includes(l.id)); }
-        if(manter.length){ await q(sb.from('lancamentos').update({numero_contrato:reg.numero,cliente_id:cli.id,processo_id:pid}).in('id',manter.map(l=>l.id))); manter.forEach(l=>Object.assign(l,{numero_contrato:reg.numero,cliente_id:cli.id,processo_id:pid})); }
+        if(manter.length){ const um={numero_contrato:reg.numero,cliente_id:cli.id,processo_id:pid,...(d.declarado?{declarado:d.declarado==='sim'}:{})}; await q(sb.from('lancamentos').update(um).in('id',manter.map(l=>l.id))); manter.forEach(l=>Object.assign(l,um)); }
       } else { const ls=(S.lanc||[]).filter(l=>l.contrato_id===kEd.id); if(ls.length){ await q(sb.from('lancamentos').update({numero_contrato:reg.numero}).eq('contrato_id',kEd.id)); ls.forEach(l=>l.numero_contrato=reg.numero); } }
     } else { ins=await q(sb.from('contratos').insert(reg).select()); S.contratos.unshift(ins[0]); }
     if(ehDono() && $('#dLanc').checked && _tot>0){
       const cat=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/contratu/i.test(c.nome));
-      const base={escopo:'escritorio',tipo:'receita',pago:false,categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,numero_contrato:d.numero_contrato||null,forma_pagamento:window.formaPg?window.formaPg(_fp):null,antecipacao:/cart/i.test(_fp||'')&&$('#dAntec')?.checked!==false,obs:obsContrato(d.numero_contrato, d.objeto)};
+      const base={escopo:'escritorio',tipo:'receita',pago:false,declarado:d.declarado==='sim',categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,numero_contrato:d.numero_contrato||null,forma_pagamento:window.formaPg?window.formaPg(_fp):null,antecipacao:/cart/i.test(_fp||'')&&$('#dAntec')?.checked!==false,obs:obsContrato(d.numero_contrato, d.objeto)};
       const curta=d.desc_fin || descCurtaContrato(d.objeto || (itens||[])[0]?.descricao, byId(S.processos,pid)?.numero), dHon='Honorários'+(curta?' · '+curta:'');
       const rows=[];
       if(_ent>0){ const cartE=/cart/i.test(_fe||''), ne=_ne||1, ge=ne>1?uuid():null, ve=Math.round(_ent/ne*100)/100;
