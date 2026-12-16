@@ -234,12 +234,102 @@ function formSenha(recuperacao){
   };
 }
 $('#minhaSenha').onclick = () => formSenha(false);
-let recuperandoSenha=false;
+let recuperandoSenha=false, pedeNovaSenha=false;
+/* ===== Verificação em duas etapas (código do aplicativo autenticador) =====
+   Quem ativou: depois da senha, o sistema pede o código de 6 dígitos. O próprio banco recusa os dados
+   até o código ser confirmado (migracao_53), então pular esta tela não adianta. */
+const nivelSessao = s => { try{ return JSON.parse(atob(s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).aal||'aal1'; }catch(_){ return 'aal1'; } };
+const precisaCodigo = s => nivelSessao(s)!=='aal2' && (s.user?.factors||[]).some(f=>f.factor_type==='totp' && f.status==='verified');
+function telaCodigo(on){
+  $('#mfaForm').classList.toggle('hidden',!on); $('#loginForm').classList.toggle('hidden',on); $('#lSub').classList.toggle('hidden',on);
+  if(on){ $('#mfaErr').textContent=''; $('#mfaCod').value=''; setTimeout(()=>$('#mfaCod').focus(),50); }
+}
+const erroCodigo = e => /invalid|incorrect|expired/i.test(e?.message||'') ? 'Código incorreto ou vencido. Digite o código que está aparecendo agora no aplicativo.'
+  : /too many|rate/i.test(e?.message||'') ? 'Muitas tentativas. Aguarde alguns minutos e tente de novo.' : (e?.message||'Não foi possível conferir o código.');
+// confere o código em cada aplicativo cadastrado da pessoa (normalmente é um só)
+async function conferirCodigo(cod, fatores){
+  let fs=fatores; if(!fs){ const { data, error } = await sb.auth.mfa.listFactors(); if(error) return error; fs=(data?.all||[]).filter(f=>f.factor_type==='totp' && f.status==='verified'); }
+  let ult=new Error('Nenhum aplicativo cadastrado.');
+  for(const f of fs){ const r=await sb.auth.mfa.challengeAndVerify({factorId:f.id, code:cod}); if(!r.error) return null; ult=r.error; }
+  return ult;
+}
+$('#mfaForm').onsubmit = async e => {
+  e.preventDefault(); const cod=$('#mfaCod').value.replace(/\D/g,''), er=$('#mfaErr'); er.textContent='';
+  if(cod.length!==6){ er.textContent='Digite os 6 números do aplicativo.'; return; }
+  const b=$('#mfaBtn'); b.disabled=true;
+  try{ const err=await conferirCodigo(cod); if(err){ er.textContent=erroCodigo(err); $('#mfaCod').select(); } }
+  finally{ b.disabled=false; }
+};
+$('#mfaCod').addEventListener('input', e => { e.target.value=e.target.value.replace(/\D/g,'').slice(0,6); if(e.target.value.length===6 && !$('#mfaBtn').disabled) $('#mfaForm').requestSubmit(); });
+$('#mfaSair').onclick = async e => { e.preventDefault(); await sb.auth.signOut(); location.reload(); };
 sb.auth.onAuthStateChange((_ev, session) => {
-  if(_ev==='PASSWORD_RECOVERY' || (_ev==='SIGNED_IN' && VEIO_CONVITE && !recuperandoSenha)){ recuperandoSenha=true; setTimeout(()=>formSenha(true),600); }
-  if(session?.user){ if(!S.user || S.user.id!==session.user.id){ S.user=session.user; iniciar(); } }
-  else { S.user=null; limparLogin(); $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
+  if(_ev==='PASSWORD_RECOVERY' || (_ev==='SIGNED_IN' && VEIO_CONVITE && !recuperandoSenha)) pedeNovaSenha=true;
+  if(session?.user && precisaCodigo(session)){
+    // senha certa, falta o código: o sistema não abre
+    if(S.user){ S.user=null; $('#app').classList.add('hidden'); }
+    $('#login').classList.remove('hidden'); telaCodigo(true); return;
+  }
+  if(session?.user){ telaCodigo(false);
+    if(pedeNovaSenha && !recuperandoSenha){ pedeNovaSenha=false; recuperandoSenha=true; setTimeout(()=>formSenha(true),600); }
+    if(!S.user || S.user.id!==session.user.id){ S.user=session.user; iniciar(); } }
+  else { S.user=null; limparLogin(); telaCodigo(false); $('#app').classList.add('hidden'); $('#login').classList.remove('hidden'); }
 });
+// menu "Duas etapas": ativar, ver ou desativar
+async function formDuasEtapas(){
+  abrirModal(`<h3>Verificação em duas etapas</h3><div id="d2" class="muted">Carregando…</div>`, {medio:true});
+  const { data, error } = await sb.auth.mfa.listFactors();
+  if(error){ $('#d2').textContent='Não foi possível consultar: '+error.message; return; }
+  const todos=(data?.all||[]).filter(f=>f.factor_type==='totp'), ativos=todos.filter(f=>f.status==='verified');
+  const box=$('#d2'); box.classList.remove('muted');
+  if(ativos.length){
+    box.innerHTML=`<p style="color:var(--ok);font-weight:600;margin-top:0">✓ Ativada</p>
+      <p>Ao entrar, o sistema pede a senha <b>e</b> o código de 6 dígitos do aplicativo no celular. Sem o código, ninguém vê os dados, mesmo sabendo a senha.</p>
+      <p class="muted" style="font-size:13px">Para desativar, digite o código que está aparecendo agora no aplicativo.</p>
+      <label class="f"><span>Código</span><input id="d2Cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" style="max-width:160px;letter-spacing:4px"></label>
+      <div class="err" id="d2Err"></div>
+      <div class="modal-actions"><button class="btn" onclick="fecharModal()">Fechar</button><button class="btn danger" id="d2Off">Desativar</button></div>`;
+    $('#d2Off').onclick=async()=>{
+      const cod=$('#d2Cod').value.replace(/\D/g,''); $('#d2Err').textContent='';
+      if(cod.length!==6){ $('#d2Err').textContent='Digite os 6 números do aplicativo.'; return; }
+      const err=await conferirCodigo(cod, ativos); if(err){ $('#d2Err').textContent=erroCodigo(err); return; }
+      for(const f of todos){ const r=await sb.auth.mfa.unenroll({factorId:f.id}); if(r.error){ $('#d2Err').textContent='Não foi possível desativar: '+r.error.message; return; } }
+      await sb.auth.refreshSession().catch(()=>{});
+      fecharModal(); toast('Verificação em duas etapas desativada.');
+    };
+    return;
+  }
+  box.innerHTML=`<p style="margin-top:0">Além da senha, o sistema passa a pedir um código de 6 dígitos que muda a cada 30 segundos, gerado por um aplicativo no seu celular. Assim, mesmo quem descobrir a sua senha não entra.</p>
+    <p><b>1.</b> Instale no celular o <b>Google Authenticator</b> ou o <b>Microsoft Authenticator</b> (gratuitos, na loja de aplicativos).</p>
+    <div class="modal-actions"><button class="btn" onclick="fecharModal()">Agora não</button><button class="btn pri" id="d2Ini">Já instalei, continuar</button></div>`;
+  $('#d2Ini').onclick=async()=>{
+    // apaga tentativas de cadastro que ficaram pela metade
+    for(const f of todos) await sb.auth.mfa.unenroll({factorId:f.id}).catch(()=>{});
+    const r=await sb.auth.mfa.enroll({factorType:'totp', friendlyName:'Aplicativo '+new Date().toISOString().slice(0,16), issuer:AMB_TESTE?'Barbosa e Biondi (teste)':'Barbosa e Biondi'});
+    if(r.error){ box.innerHTML=`<p class="err">Não foi possível começar: ${esc(r.error.message)}</p><div class="modal-actions"><button class="btn" onclick="fecharModal()">Fechar</button></div>`; return; }
+    const fid=r.data.id, chave=String(r.data.totp.secret||'');
+    // a imagem do código QR vem como SVG; é recodificada para abrir em qualquer navegador
+    const qrBruto=String(r.data.totp.qr_code||''), qrSvg=qrBruto.slice(qrBruto.indexOf(',')+1);
+    const qr=qrSvg.trim().startsWith('<') ? 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(qrSvg) : qrBruto;
+    setTimeout(()=>{ modalSujo=true;
+    box.innerHTML=`<p style="margin-top:0"><b>2.</b> No aplicativo, toque em <b>+</b> e escolha <b>ler código QR</b>. Aponte a câmera para o quadrado abaixo.</p>
+      <div style="text-align:center"><img src="${esc(qr)}" alt="Código QR" style="width:190px;height:190px;background:#fff;padding:6px;border:1px solid var(--line);border-radius:8px"></div>
+      <p class="muted" style="font-size:12px;text-align:center">Não dá para ler? Escolha "inserir chave" no aplicativo e digite:<br><code style="font-size:13px;user-select:all">${esc(chave.replace(/(.{4})/g,'$1 ').trim())}</code></p>
+      <p><b>3.</b> Digite o código de 6 dígitos que apareceu no aplicativo:</p>
+      <label class="f"><span>Código</span><input id="d2Cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="000000" style="max-width:160px;letter-spacing:4px"></label>
+      <p class="muted" style="font-size:12px">Dica: leia o mesmo código QR também no tablet ou em outro celular. Se perder um aparelho, o outro continua funcionando.</p>
+      <div class="err" id="d2Err"></div>
+      <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="d2Ok">Ativar</button></div>`;
+    $('#d2Cod').focus();
+    $('#d2Ok').onclick=async()=>{
+      const cod=$('#d2Cod').value.replace(/\D/g,''); $('#d2Err').textContent='';
+      if(cod.length!==6){ $('#d2Err').textContent='Digite os 6 números do aplicativo.'; return; }
+      const v=await sb.auth.mfa.challengeAndVerify({factorId:fid, code:cod});
+      if(v.error){ $('#d2Err').textContent=erroCodigo(v.error); return; }
+      modalSujo=false; fecharModal(); toast('Verificação em duas etapas ativada. Da próxima vez que entrar, o sistema vai pedir o código.');
+    }; },0);
+  };
+}
+$('#duasEtapas').onclick = () => formDuasEtapas();
 
 async function iniciar(){
   // espera todos os arquivos do sistema carregarem (o login pode chegar antes dos arquivos de processos)
