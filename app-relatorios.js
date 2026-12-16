@@ -1,7 +1,7 @@
 /* ===== Relatório do cartão: compras por fatura, categoria ou mês da compra ===== */
 function comprasCartao(cartoes){
   const ids=CRF.cartao?[CRF.cartao]:cartoes.map(c=>c.id);
-  let L=S.lanc.filter(l=>ids.includes(l.conta_id) && l.tipo!=='transferencia').map(l=>{ const c=byId(S.contas,l.conta_id); return {...l,_c:c,_fat:mesFatura(c,l.data)}; });
+  let L=S.lanc.filter(l=>ids.includes(l.conta_id) && l.tipo!=='transferencia').map(l=>{ const c=byId(S.contas,l.conta_id); return {...l,_c:c,_fat:faturaDe(c,l)}; });
   if(CRF.per!=='tudo'){ if(CRF.de) L=L.filter(l=>l._fat>=CRF.de); if(CRF.ate) L=L.filter(l=>l._fat<=CRF.ate); }
   if(CRF.cat) L=L.filter(l=>(l.categoria_id||'∅')===CRF.cat);
   if(CRF.cde) L=L.filter(l=>l.data>=CRF.cde); if(CRF.cate) L=L.filter(l=>l.data<=CRF.cate);
@@ -70,7 +70,7 @@ window.exportarCartao = modo => {
     filtrosTxt:ftxt, lsKey:'fbb_cart_cols', padrao:'fat,data,desc,cat,valor', titulo:'Relatório do cartão de crédito', arquivo:'Cartao', largas:['obs']});
 };
 /* quando o total pago cobre a fatura, as compras dela passam a "Pago" */
-function itensFatura(c, mes){ return S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && mesFatura(c,l.data)===mes && !(l.previsto && !l.pago)); }
+function itensFatura(c, mes){ return S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && faturaDe(c,l)===mes && !(l.previsto && !l.pago)); }
 function faturaQuitada(c, mes){
   const it=itensFatura(c,mes); const total=it.reduce((s,l)=>s+(l.tipo==='despesa'?1:-1)*Number(l.valor),0);
   const pago=S.lanc.filter(l=>l.tipo==='transferencia' && l.conta_destino_id===c.id && l.obs===('fatura:'+mes)).reduce((s,l)=>s+Number(l.valor),0);

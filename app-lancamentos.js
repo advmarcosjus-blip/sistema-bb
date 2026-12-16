@@ -187,7 +187,10 @@ window.formLanc = (id, pre={}) => {
     if(tipo==='transferencia' && (!conta || !$('#lDestino').value || conta===$('#lDestino').value)){ $('#lErr2').textContent='Escolha contas de origem e destino diferentes.'; return; }
     // compra no cartão fica em aberto até a fatura ser paga
     let pago = tipo==='transferencia' ? true : ehCartao ? (ed && ed.conta_id===conta ? !!ed.pago : false) : $('#lPago').checked;
-    const venc = tipo==='transferencia' ? data : ehCartao ? vencFatura(cartao, mesFatura(cartao,data)) : ($('#lVenc').value || data);
+    // parcela de compra no cartão (data fixa): mesma data e conta, mantém a fatura; data nova, recalcula a partir da compra
+    const gEd = ed&&ed.grupo_id ? S.lanc.filter(x=>x.grupo_id===ed.grupo_id) : [];
+    const fixaEd = !!ed && ehCartao && (ed.parcela||0)>1 && grupoDataFixa(gEd);
+    const venc = tipo==='transferencia' ? data : ehCartao ? (fixaEd ? (data===ed.data && conta===ed.conta_id && ed.vencimento ? ed.vencimento : vencParcela(cartao,data,ed.parcela)) : vencFatura(cartao, mesFatura(cartao,data))) : ($('#lVenc').value || data);
     const base = {escopo:tipo==='transferencia'?(escConta(conta)||S.escopo):S.escopo,tipo,descricao:desc,valor,data,vencimento:venc,pago,data_pagamento:pago?(tipo==='transferencia'?(ed?.data_pagamento||data):ehCartao?(ed?.data_pagamento||hoje()):($('#lDataPg').value||ed?.data_pagamento||hoje())):null,
       conta_id:conta,conta_destino_id:tipo==='transferencia'?$('#lDestino').value:null,categoria_id:tipo==='transferencia'?null:($('#lCat').value||null),
       cliente_id:isEsc&&tipo!=='transferencia'?($('#lCli').value||null):null, processo_id:isEsc&&tipo!=='transferencia'?($('#lProc').value||null):null,
@@ -227,8 +230,9 @@ window.formLanc = (id, pre={}) => {
         if(seguintes.length){ if(!modoTot) upd.valor_original=null; const sg=seguintes.filter(x=>!x.antecipacao); if(sg.length){ await q(sb.from('lancamentos').update(upd).in('id',sg.map(x=>x.id))); sg.forEach(x=>Object.assign(x,upd)); } const an=seguintes.filter(x=>x.antecipacao); if(an.length){ const {valor_original:_,...u2}=upd; await q(sb.from('lancamentos').update(u2).in('id',an.map(x=>x.id))); an.forEach(x=>Object.assign(x,u2)); } }
         // data (competência/compra) ou vencimento alterados: as parcelas seguintes acompanham, mês a mês
         if(seguintes.length && (data!==dataAnt || venc!==vencAnt)){
-          await Promise.all(seguintes.map(async x=>{ const k=(x.parcela||0)-(ed.parcela||0), d=addMeses(data,k);
-            const u={data:d, vencimento: ehCartao ? vencFatura(cartao, mesFatura(cartao,d)) : addMeses(venc,k)};
+          const fixaG = ehCartao && grupoDataFixa(gEd.map(x=>x.id===ed.id?{...x,data:dataAnt}:x));
+          await Promise.all(seguintes.map(async x=>{ const k=(x.parcela||0)-(ed.parcela||0), d=fixaG?data:addMeses(data,k);
+            const u={data:d, vencimento: fixaG ? vencParcela(cartao,data,x.parcela) : ehCartao ? vencFatura(cartao, mesFatura(cartao,d)) : addMeses(venc,k)};
             await q(sb.from('lancamentos').update(u).eq('id',x.id)); Object.assign(x,u); await sincReembolso(x); }));
         }
       }
@@ -251,13 +255,15 @@ window.formLanc = (id, pre={}) => {
       // parcelado: divide o valor, ajustando centavos na 1ª parcela
       const dividir = rep==='parc' && $('#lModo').value==='total';
       const vParc = dividir ? Math.floor(valor/n*100)/100 : valor;
+      // compra parcelada no cartão: a data da compra (competência) se repete; cada parcela vai para a fatura seguinte
+      const fixa = ehCartao && rep==='parc' && !ehAssinatura(base.categoria_id);
       for(let i=0;i<n;i++){
-        const d=addMeses(data,i);
+        const d=fixa?data:addMeses(data,i);
         const v = dividir && i===0 ? Math.round((valor - vParc*(n-1))*100)/100 : vParc;
         if(semFim && i>0 && d>addMeses(hoje(),REC_HORIZ)) break;
         const r={...base, valor:v, data:d, grupo_id:grupo, parcela:n>1?i+1:null, total_parcelas:n>1&&!semFim?n:null};
         if(semFim) r.recorrente=true;
-        if(ehCartao){ r.vencimento=vencFatura(cartao,mesFatura(cartao,d)); r.pago=false; r.data_pagamento=null; }
+        if(ehCartao){ r.vencimento=fixa?vencParcela(cartao,data,i+1):vencFatura(cartao,mesFatura(cartao,d)); r.pago=false; r.data_pagamento=null; }
         else if(tipo!=='transferencia'){ r.vencimento=addMeses(venc,i); if(i>0){ r.pago=false; r.data_pagamento=null; } }
         r.previsto = !!(ehCartao && rep==='fixo' && d>hoje());
         rows.push(r);
@@ -298,9 +304,11 @@ async function mudarParcelas(ed, n){
     const del=G.filter(x=>x.parcela>n && !x.pago).map(x=>x.id), dep=S.lanc.filter(x=>x.reembolso_de && del.includes(x.reembolso_de) && !x.pago).map(x=>x.id), todos=del.concat(dep);
     if(todos.length) await q(sb.from('lancamentos').delete().in('id',todos)); S.lanc=S.lanc.filter(x=>!todos.includes(x.id));
   } else if(n>atual){
-    const c=byId(S.contas,ult.conta_id), cart=c?.tipo==='cartao', rows=[];
-    for(let k=atual+1;k<=n;k++){ const off=k-(pri.parcela||1), d=addMeses(pri.data,off);
-      const r={data:d,parcela:k,pago:false,data_pagamento:null,vencimento: cart ? vencFatura(c,mesFatura(c,d)) : addMeses(pri.vencimento||pri.data,off)};
+    const c=byId(S.contas,ult.conta_id), cart=c?.tipo==='cartao' && ult.tipo!=='transferencia', rows=[];
+    // compra no cartão: as novas parcelas repetem a data da compra (avulso virando parcelado também)
+    const fixa = cart && !ehAssinatura(ult.categoria_id) && (G.length===1 || grupoDataFixa(G));
+    for(let k=atual+1;k<=n;k++){ const off=k-(pri.parcela||1), d=fixa?pri.data:addMeses(pri.data,off);
+      const r={data:d,parcela:k,pago:false,data_pagamento:null,vencimento: fixa ? vencParcela(c,pri.data,k) : cart ? vencFatura(c,mesFatura(c,d)) : addMeses(pri.vencimento||pri.data,off)};
       ['escopo','tipo','descricao','valor','conta_id','conta_destino_id','categoria_id','cliente_id','processo_id','natureza_honorario','reembolsavel','favorecido_id','grupo_id','contrato_id'].forEach(x=>{ if(x in ult) r[x]=ult[x]; });
       rows.push(r); }
     const ins=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=ins.concat(S.lanc); for(const d of ins) await sincReembolso(d);

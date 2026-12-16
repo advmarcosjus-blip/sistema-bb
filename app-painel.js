@@ -383,7 +383,7 @@ function mesesFatura(){
   if(FTF.per==='prox3') b=add(m,2); else if(FTF.per==='ult3') a=add(m,-2); else if(FTF.per==='ult6') a=add(m,-5); else if(FTF.per==='ult12') a=add(m,-11);
   else if(FTF.per==='ano'){ a=m.slice(0,4)+'-01'; b=m.slice(0,4)+'-12'; } else if(FTF.per==='pers'){ a=FTF.fde||m; b=FTF.fate||a; if(b<a){ const t=a; a=b; b=t; } }
   else if(FTF.per==='tudo'){ // da fatura mais antiga à mais recente com lançamentos nos cartões
-    const fs=[]; S.lanc.forEach(l=>{ const c=byId(S.contas,l.conta_id); if(c?.tipo==='cartao' && l.tipo!=='transferencia') fs.push(mesFatura(c,l.data)); });
+    const fs=[]; S.lanc.forEach(l=>{ const c=byId(S.contas,l.conta_id); if(c?.tipo==='cartao' && l.tipo!=='transferencia') fs.push(faturaDe(c,l)); });
     if(fs.length){ fs.sort(); a=fs[0]; b=fs[fs.length-1]; } }
   const out=[]; let x=a; while(x<=b && out.length<240){ out.push(x); x=add(x,1); } return out;
 }
@@ -422,7 +422,7 @@ function filtrosFatura(cartoes){
 window.exportarFatura = modo => {
   const cartoes=contasE().filter(c=>c.tipo==='cartao'&&c.ativo&&(!FTF.cartao||c.id===FTF.cartao)); const L=[];
   const meses=mesesFatura();
-  cartoes.forEach(c=>filtraFat(S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && meses.includes(mesFatura(c,l.data))).map(l=>({...l,_c:c,_fat:mesFatura(c,l.data)}))).sort((a,b)=>a._fat.localeCompare(b._fat)||a.data.localeCompare(b.data)).forEach(l=>L.push(l)));
+  cartoes.forEach(c=>filtraFat(S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && meses.includes(faturaDe(c,l))).map(l=>({...l,_c:c,_fat:faturaDe(c,l)}))).sort((a,b)=>a._fat.localeCompare(b._fat)||a.data.localeCompare(b.data)).forEach(l=>L.push(l)));
   const sitT=l=>(l.tipo==='receita'?'Estorno · ':'')+(l.pago?'Fatura paga':(l.previsto?'Previsto (não confirmado)':'Confirmado'));
   const ftxt=[meses.length>1?'Faturas de '+nomeFat(meses[0])+' a '+nomeFat(meses[meses.length-1]):'Fatura de '+MESES[+meses[0].slice(5)-1]+' de '+meses[0].slice(0,4), FTF.cde||FTF.cate?'Compras de '+(fdata(FTF.cde)||'início')+' a '+(fdata(FTF.cate)||'hoje'):'', FTF.tipo==='compras'?'Só compras':FTF.tipo==='estornos'?'Só estornos':'', FTF.cartao?'Cartão: '+nomeContaA(FTF.cartao):'Todos os cartões', FTF.cat?'Categoria: '+(FTF.cat==='∅'?'sem categoria':nomeCat(FTF.cat)):'', FTF.fav?'Estabelecimento: '+(FTF.fav==='∅'?'sem':nomeFav(FTF.fav)):'',
     {conf:'Só confirmados',prev:'Só previstos',parc:'Só parceladas',fixo:'Só fixos mensais'}[FTF.sit]||'', FTF.vmin||FTF.vmax?'Valor '+(FTF.vmin?'de '+brl(+FTF.vmin):'')+(FTF.vmax?' até '+brl(+FTF.vmax):''):'', FTF.busca?'Busca: '+FTF.busca:''].filter(Boolean);
@@ -446,7 +446,7 @@ VIEWS.cartoes = () => {
       <div class="card kpi"><div class="lbl">Limite usado (hoje)</div><div class="val">${brl(us)}</div></div>
       <div class="card kpi"><div class="lbl">Crédito disponível (hoje)</div><div class="val ${disp<0?'neg':'pos'}">${brl(disp)}</div><div class="sub">soma de todos os cartões</div></div></div>`; })();
   $('#view').innerHTML = abas + filtrosFatura(cartoes) + resumoCart + cartoes.filter(c=>!FTF.cartao||c.id===FTF.cartao).map(c=>{
-    const todos = S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && meses.includes(mesFatura(c,l.data))).map(l=>({...l,_fat:mesFatura(c,l.data)}))
+    const todos = S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && meses.includes(faturaDe(c,l))).map(l=>({...l,_fat:faturaDe(c,l)}))
       .sort((a,b)=>a._fat.localeCompare(b._fat)||a.data.localeCompare(b.data));
     const ehPv=l=>l.previsto&&!l.pago;
     const L = filtraFat(todos);

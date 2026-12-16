@@ -470,10 +470,14 @@ window.confirmarCobranca = id => {
   const l=byId(S.lanc,id); if(!l) return; const c=byId(S.contas,l.conta_id);
   abrirModal(`<h3>Confirmar cobrança no cartão</h3><p><b>${esc(l.descricao)}</b> · ${esc(c?.nome||'')}</p>
   <div class="fgrid"><label class="f"><span>Valor cobrado</span><input id="ccV" type="number" step="0.01" value="${Number(l.valor).toFixed(2)}"></label>
-  <label class="f"><span>Data da cobrança</span><input id="ccD" type="date" value="${l.data<=hoje()?l.data:hoje()}"></label></div>
+  <label class="f"><span>Data do débito no cartão (competência)</span><input id="ccD" type="date" value="${l.data<=hoje()?l.data:hoje()}"></label></div>
+  <div class="muted" id="ccFat" style="font-size:12.5px;margin:-4px 0 10px"></div>
   <label class="chk hidden" id="ccW"><input type="checkbox" id="ccAll" checked> Usar o novo valor também nos próximos meses</label>
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="ccOk">Confirmar</button></div>`);
   $('#ccV').oninput=()=>$('#ccW').classList.toggle('hidden', !l.grupo_id || Math.abs(Number($('#ccV').value)-Number(l.valor))<0.005);
+  // mostra em qual fatura a cobrança entra, conforme a data do débito
+  const pintaFat=()=>{ const d=$('#ccD').value; $('#ccFat').textContent = d && c?.tipo==='cartao' ? `Entra na fatura que vence em ${fdata(vencFatura(c,mesFatura(c,d)))}.` : ''; };
+  $('#ccD').oninput=pintaFat; $('#ccD').onchange=pintaFat; pintaFat();
   $('#ccOk').onclick=async()=>{
     const v=Number($('#ccV').value), d=$('#ccD').value; if(!(v>0)||!d){ toast('Informe valor e data.'); return; }
     const upd={previsto:false,valor:v,data:d}; if(c?.tipo==='cartao') upd.vencimento=vencFatura(c,mesFatura(c,d));
@@ -600,6 +604,16 @@ function vencFatura(cartao, mesF){
   const [y,m] = mesF.split('-').map(Number); const ult = new Date(y,m,0).getDate();
   return mesF+'-'+String(Math.min(dv,ult)).padStart(2,'0');
 }
+/* Compra parcelada no cartão: todas as parcelas guardam a data da compra (competência);
+   a parcela 1 cai na fatura da compra, a 2 na fatura seguinte, e assim por diante.
+   Assinaturas (categoria "Assinatura") e cobranças fixas mensais continuam com uma data por mês. */
+const ymMais = (m,n) => ym(addMeses(m+'-01',n));
+const vencParcela = (cartao, dataCompra, k) => vencFatura(cartao, ymMais(mesFatura(cartao,dataCompra), (k||1)-1));
+const ehAssinatura = catId => /assinatura/i.test(byId(S.categorias,catId)?.nome||'');
+// fatura do lançamento: das parcelas 2 em diante vale o vencimento gravado (a data é a da compra)
+function faturaDe(cartao, l){ return (l.parcela>1 && !l.recorrente && l.vencimento) ? ym(l.vencimento) : mesFatura(cartao, l.data); }
+// série de parcelas no cartão com a mesma data em todas (compra parcelada)
+const grupoDataFixa = g => g.length>1 && !g[0].recorrente && g.every(x=>x.data===g[0].data);
 
 /* ================= RENDER ================= */
 const porNome=(a,b)=>(a.nome||'').localeCompare(b.nome||'','pt-BR',{sensitivity:'base'});
