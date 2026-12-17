@@ -95,33 +95,67 @@ window.formPassivo = id => {
   if(id) $('#psDel').onclick = () => confirmar(pc.length?'Excluir este item? As parcelas do acordo continuam em Lançamentos (exclua lá se quiser).':'Excluir este item?', async()=>{ await q(sb.from('passivos').delete().eq('id',id)); S.passivos=S.passivos.filter(x=>x.id!==id); render(); });
 };
 
-// acordo: gera as parcelas como despesas pessoais (A pagar) e marca o item como "em acordo"
+// acordo: gera as parcelas (e a entrada, se houver) como despesas pessoais (A pagar) e marca o item como "em acordo"
 window.acordoPassivo = id => {
   const p=byId(S.passivos,id), cs=S.contas.filter(c=>c.escopo==='pessoal'&&c.tipo!=='cartao'&&c.ativo);
   abrirModal(`<h3>Registrar acordo · ${esc(p.instituicao)}</h3>
-  <p class="muted">As parcelas viram despesas em "A pagar", no Pessoal, e entram no painel no mês de cada uma.</p>
+  <p class="muted">Os pagamentos viram despesas em "A pagar", no Pessoal, e entram no painel no mês de cada um.</p>
   <div class="fgrid">
-    <label class="f"><span>Nº de parcelas</span><input id="acN" type="number" min="1" max="240" value="1"></label>
-    <label class="f"><span>Valor de cada parcela (R$)</span><input id="acV" type="number" step="0.01" min="0" value="${p.valor_atual||''}"></label>
-    <label class="f"><span>1º vencimento</span><input id="acD" type="date" min="2000-01-01" max="2100-12-31" value="${hoje()}"></label>
+    <label class="f"><span>Forma de pagamento</span><select id="acT"><option value="parc">Parcelado</option><option value="vista">À vista (pagamento único)</option></select></label>
+    <label class="f acParc"><span>Tem entrada?</span><select id="acE"><option value="nao">Não</option><option value="sim">Sim</option></select></label>
+  </div>
+  <div class="fgrid acVista" style="display:none">
+    <label class="f"><span>Valor (R$)</span><input id="acAV" type="number" step="0.01" min="0" value="${p.valor_atual||''}"></label>
+    <label class="f"><span>Vencimento</span><input id="acAD" type="date" min="2000-01-01" max="2100-12-31" value="${hoje()}"></label>
+  </div>
+  <div class="fgrid acEnt" style="display:none">
+    <label class="f"><span>Valor da entrada (R$)</span><input id="acEV" type="number" step="0.01" min="0"></label>
+    <label class="f"><span>Vencimento da entrada</span><input id="acED" type="date" min="2000-01-01" max="2100-12-31" value="${hoje()}"></label>
+  </div>
+  <div class="fgrid acParc">
+    <label class="f"><span>Nº de parcelas<span class="acSemEnt" style="display:none"> (sem contar a entrada)</span></span><input id="acN" type="number" min="1" max="240" value="1"></label>
+    <label class="f"><span>Valor de cada parcela (R$)</span><input id="acV" type="number" step="0.01" min="0"></label>
+    <label class="f"><span>Vencimento da 1ª parcela</span><input id="acD" type="date" min="2000-01-01" max="2100-12-31" value="${hoje()}"></label>
+  </div>
+  <div class="fgrid">
     <label class="f"><span>Pagar pela conta (opcional)</span><select id="acC"><option value="">—</option>${cs.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select></label>
   </div>
   <div class="muted" id="acTot" style="font-size:13px"></div>
   <div class="err" id="acErr" style="color:#c0392b;font-size:13px"></div>
-  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="acOk">Gerar parcelas</button></div>`);
-  const tot=()=>{ const n=Math.max(1,Math.round(Number($('#acN').value)||1)), v=Number($('#acV').value)||0; $('#acTot').innerHTML=`Total do acordo: <b>${brl(n*v)}</b>`+(p.valor_atual>0&&n*v<p.valor_atual?` · desconto de ${brl(p.valor_atual-n*v)}`:''); };
-  ['#acN','#acV'].forEach(s=>$(s).oninput=tot); tot();
+  <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="acOk">Lançar acordo</button></div>`);
+  const ler=()=>{ const vista=$('#acT').value==='vista', ent=!vista&&$('#acE').value==='sim';
+    const n=Math.max(1,Math.min(240,Math.round(Number($('#acN').value)||1)));
+    return {vista, ent, n, av:Number($('#acAV').value)||0, ad:$('#acAD').value, ev:ent?Number($('#acEV').value)||0:0, ed:$('#acED').value, v:Number($('#acV').value)||0, d:$('#acD').value}; };
+  const total=a=>a.vista?a.av:a.ev+a.n*a.v;
+  const mostra=(sel,on)=>document.querySelectorAll(sel).forEach(e=>e.style.display=on?'':'none');
+  const tot=()=>{ const a=ler(), t=total(a);
+    mostra('.acParc',!a.vista); mostra('.acVista',a.vista); mostra('.acEnt',a.ent); mostra('.acSemEnt',a.ent);
+    const det=a.vista?'à vista':(a.ent?`entrada ${brl(a.ev)} + `:'')+`${a.n}× ${brl(a.v)}`;
+    $('#acTot').innerHTML=`Total do acordo: <b>${brl(t)}</b> <span class="muted">(${det})</span>`+(p.valor_atual>0&&t>0&&t<p.valor_atual?` · desconto de ${brl(p.valor_atual-t)}`:''); };
+  ['#acT','#acE','#acN','#acV','#acEV','#acAV'].forEach(s=>{ $(s).oninput=tot; $(s).onchange=tot; }); tot();
   $('#acOk').onclick = async () => {
-    const n=Math.max(1,Math.min(240,Math.round(Number($('#acN').value)||1))), v=Number($('#acV').value), d=$('#acD').value;
-    if(!(v>0) || !d){ $('#acErr').textContent='Informe o valor da parcela e o 1º vencimento.'; return; }
+    const a=ler(), err=m=>{ $('#acErr').textContent=m; };
+    if(a.vista){ if(!(a.av>0)||!a.ad) return err('Informe o valor e o vencimento.'); }
+    else {
+      if(a.ent && (!(a.ev>0)||!a.ed)) return err('Informe o valor e o vencimento da entrada.');
+      if(!(a.v>0)||!a.d) return err('Informe o valor da parcela e o vencimento da 1ª parcela.');
+      if(a.ent && a.d<a.ed) return err('A 1ª parcela vence antes da entrada: confira as datas.');
+    }
     let cat=S.categorias.find(c=>c.escopo==='pessoal'&&c.tipo==='despesa'&&/acordo/i.test(c.nome));
     if(!cat){ const ins=await q(sb.from('categorias').insert({escopo:'pessoal',tipo:'despesa',nome:'Acordos'}).select()); S.categorias=S.categorias.concat(ins); cat=ins[0]; }
-    const g=uuid(), rows=[];
-    for(let i=0;i<n;i++){ const dt=addMeses(d,i); rows.push({escopo:'pessoal',tipo:'despesa',descricao:'Acordo · '+p.instituicao,valor:v,data:dt,vencimento:dt,pago:false,conta_id:$('#acC').value||null,categoria_id:cat?.id||null,grupo_id:n>1?g:g,parcela:n>1?i+1:null,total_parcelas:n>1?n:null}); }
+    const g=uuid(), rows=[], base={escopo:'pessoal',tipo:'despesa',pago:false,conta_id:$('#acC').value||null,categoria_id:cat?.id||null,grupo_id:g};
+    const desc='Acordo · '+p.instituicao;
+    if(a.vista) rows.push({...base,descricao:desc+' (à vista)',valor:a.av,data:a.ad,vencimento:a.ad,parcela:null,total_parcelas:null});
+    else {
+      const tp=a.n+(a.ent?1:0), mult=tp>1;
+      if(a.ent) rows.push({...base,descricao:desc+' (entrada)',valor:a.ev,data:a.ed,vencimento:a.ed,parcela:1,total_parcelas:tp});
+      for(let i=0;i<a.n;i++){ const dt=addMeses(a.d,i), k=i+1+(a.ent?1:0); rows.push({...base,descricao:desc,valor:a.v,data:dt,vencimento:dt,parcela:mult?k:null,total_parcelas:mult?tp:null}); }
+    }
     const ins=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=ins.concat(S.lanc);
-    const u={situacao:'acordo',grupo_id:g,historico:histPas(p).concat([{d:hoje(),v:null,s:'acordo',de:p.situacao,obs:`acordo: ${n}× ${brl(v)} = ${brl(n*v)}`}])};
+    const t=total(a), obs=a.vista?`acordo à vista: ${brl(t)}`:`acordo: ${a.ent?'entrada '+brl(a.ev)+' + ':''}${a.n}× ${brl(a.v)} = ${brl(t)}`;
+    const u={situacao:'acordo',grupo_id:g,historico:histPas(p).concat([{d:hoje(),v:null,s:'acordo',de:p.situacao,obs}])};
     await gravarPas(id,u); Object.assign(p,u);
-    fecharModal(); toast(n+' parcela(s) lançada(s) em A pagar.'); render();
+    fecharModal(); toast(a.vista?'Pagamento lançado em A pagar.':(a.ent?'Entrada + ':'')+a.n+' parcela(s) lançada(s) em A pagar.'); render();
   };
 };
 
