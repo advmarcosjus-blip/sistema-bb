@@ -427,7 +427,7 @@ const REC_HORIZ=12;
 const renovar = l => l.tipo==='despesa' && !l.recorrente && l.total_parcelas>1 && l.parcela===l.total_parcelas && /assinatura/i.test(byId(S.categorias,l.categoria_id)?.nome||'');
 const pilPrev = l => l.previsto && !l.pago ? ` <a class="pill ${l.data<=hoje()?'late':''}" style="font-size:11px;padding:1px 7px;cursor:pointer;text-decoration:none" title="Cobrança fixa no cartão ainda não confirmada: não ocupa o limite. Clique para confirmar." onclick="event.stopPropagation();confirmarCobranca('${l.id}')">${l.data<=hoje()?'⚠ confirmar cobrança':'previsto · confirmar'}</a>` : '';
 // receita declarada já recebida e sem nota fiscal emitida
-const nfPendente = l => l.tipo==='receita' && l.escopo==='escritorio' && !!l.declarado && !!l.pago && !l.nf_emitida;
+const nfPendente = l => l.tipo==='receita' && l.escopo==='escritorio' && !foraRes(l) && !!l.declarado && !!l.pago && !l.nf_emitida;
 const pilNf = l => nfPendente(l) ? ` <a class="pill" style="font-size:11px;padding:1px 7px;background:#fff4e0;color:#9a5b00;font-weight:700;cursor:pointer;text-decoration:none" title="Receita declarada recebida sem nota fiscal. Clique para emitir a NFS-e pelo sistema (ou edite o lançamento para informar uma nota já emitida)." onclick="event.stopPropagation();emitirNfse('${l.id}')">NF pendente · emitir</a>` : '';
 const sufParc = l => pilNf(l) + pilPrev(l) + (renovar(l)?` <span class="pill" style="font-size:11px;padding:1px 7px;background:#fde2e2;color:#b42318;font-weight:700" title="Última parcela da assinatura">RENOVAR</span>`:'') + (l.recorrente ? ` <span class="pill" style="font-size:11px;padding:1px 7px" title="Fixo mensal sem prazo, até cancelar">↻ mensal</span>` : l.total_parcelas>1 ? ` <span class="muted">(${l.parcela}/${l.total_parcelas})</span>` : '');
 async function estenderRecorrentes(){
@@ -541,6 +541,9 @@ async function semearCategorias(){
 const contasE = () => S.contas.filter(c=>c.escopo===S.escopo);
 const catsE = (tipo) => S.categorias.filter(c=>c.escopo===S.escopo && (!tipo||c.tipo===tipo)).sort((a,b)=>a.nome.localeCompare(b.nome));
 const escConta = id => byId(S.contas,id)?.escopo;
+// categoria marcada "não conta como receita/despesa" (ex.: dinheiro que entra pela maquininha passando o próprio cartão):
+// mexe no saldo das contas e na fatura do cartão, mas fica fora do painel, dos relatórios e das notas fiscais
+const foraRes = l => l.tipo!=='transferencia' && !!l.categoria_id && !!byId(S.categorias,l.categoria_id)?.fora_resultado;
 const entreAreas = l => l.tipo==='transferencia' && l.conta_destino_id && escConta(l.conta_destino_id) && escConta(l.conta_destino_id)!==l.escopo;
 const lancE = () => S.lanc.filter(l=>l.escopo===S.escopo || (entreAreas(l) && escConta(l.conta_destino_id)===S.escopo));
 const nomeContaA = id => { const c=byId(S.contas,id); return c ? c.nome+(c.escopo!==S.escopo?` (${c.escopo==='pessoal'?'Pessoal':'Escritório'})`:'') : ''; };

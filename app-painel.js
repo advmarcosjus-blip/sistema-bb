@@ -70,7 +70,7 @@ const msLer = id => [...document.querySelectorAll('#'+id+' input:checked')].map(
 /* ---------- widgets do financeiro ---------- */
 const PER_IND = {mes:'Mês selecionado', mesant:'Mês anterior', tri:'Trimestre', ano:'Ano', '12m':'Últimos 12 meses', tudo:'Todo o período', prox30:'Vencendo nos próximos 30 dias', prox7:'Vencendo nos próximos 7 dias'};
 // no Pessoal, receita na categoria "P/ pagar contas" é só dinheiro de passagem: não entra nos números do painel
-const soPassagem = l => S.escopo==='pessoal' && l.tipo==='receita' && l.categoria_id && (byId(S.categorias,l.categoria_id)?.nome||'').normalize('NFD').replace(/[^a-z]/gi,'').toLowerCase().includes('pagarcontas');
+const soPassagem = l => foraRes(l) || S.escopo==='pessoal' && l.tipo==='receita' && l.categoria_id && (byId(S.categorias,l.categoria_id)?.nome||'').normalize('NFD').replace(/[^a-z]/gi,'').toLowerCase().includes('pagarcontas');
 // despesa de outra pessoa paga na minha conta/cartão: sai do dinheiro, mas não é gasto meu
 const deTerceiro = l => l.escopo==='pessoal' && l.tipo==='despesa' && !!l.terceiro;
 // devolução: receita criada quando a pessoa devolve o dinheiro (ligada à despesa por devolucao_de)
@@ -220,7 +220,7 @@ function finFiltrar(c){
   let L=lancE().filter(l=>l.tipo!=='transferencia'); const h=hoje();
   if(c.tipo) L=L.filter(l=>l.tipo===c.tipo);
   if(c.sit==='pago') L=L.filter(l=>l.pago); else if(c.sit==='aberto') L=L.filter(l=>!l.pago); else if(c.sit==='vencido') L=L.filter(l=>!l.pago&&(l.vencimento||l.data)<h);
-  if(c.cats?.length) L=L.filter(l=>c.cats.includes(l.categoria_id||'∅'));
+  if(c.cats?.length) L=L.filter(l=>c.cats.includes(l.categoria_id||'∅')); else L=L.filter(l=>!foraRes(l));
   if(c.clis?.length) L=L.filter(l=>c.clis.includes(l.cliente_id||'∅'));
   if(c.busca){ const b=c.busca.toLowerCase(); L=L.filter(l=>(l.descricao+' '+nomeFav(l.favorecido_id)).toLowerCase().includes(b)); }
   let de,ate;
@@ -339,9 +339,9 @@ VIEWS.lancamentos = () => {
   <label class="chk no-print" style="margin:0 0 12px"><input type="checkbox" ${LF.semCartao?'checked':''} onchange="LF.semCartao=this.checked;lsSet('fbb_lanc_sem_cartao',this.checked?'1':'0');render()"> <b>Ocultar compras no cartão de crédito</b> <span class="muted">(o pagamento da fatura continua aparecendo)</span></label>
   <div class="grid g4" style="margin-bottom:14px">
     ${(()=>{ // como no painel: o que é de outra pessoa (ou custa reembolsável) fica fora dos totais, salvo se a caixinha "incluir" estiver marcada
-      const M=inclTerc()?L:L.filter(l=>!ehDeTerc(l)), fora=t=>L.filter(l=>l.tipo===t&&!M.includes(l)).reduce((a,l)=>a+Number(l.valor),0);
+      const M=L.filter(l=>!foraRes(l) && (inclTerc()||!ehDeTerc(l))), fora=t=>L.filter(l=>l.tipo===t&&!M.includes(l)&&!foraRes(l)).reduce((a,l)=>a+Number(l.valor),0), foraR=t=>L.filter(l=>l.tipo===t&&foraRes(l)).reduce((a,l)=>a+Number(l.valor),0);
       const sm=t=>M.filter(l=>l.tipo===t).reduce((a,l)=>a+Number(l.valor),0), pg=t=>M.filter(l=>l.tipo===t&&l.pago).reduce((a,l)=>a+Number(l.valor),0), real=pg('receita')-pg('despesa'), prev=sm('receita')-sm('despesa');
-      const nota=t=>fora(t)>0.004?`<br>${brl(fora(t))} de ${S.escopo==='escritorio'?'custas reembolsáveis':'outras pessoas'} fora do total`:'';
+      const nota=t=>(fora(t)>0.004?`<br>${brl(fora(t))} de ${S.escopo==='escritorio'?'custas reembolsáveis':'outras pessoas'} fora do total`:'')+(foraR(t)>0.004?`<br>${brl(foraR(t))} em categoria que não conta no resultado`:'');
       return `<div class="card kpi"><div class="lbl">Receitas</div><div class="val">${brl(sm('receita'))}</div><div class="sub">${brl(pg('receita'))} recebido${nota('receita')}</div></div>
     <div class="card kpi"><div class="lbl">Despesas</div><div class="val">${brl(sm('despesa'))}</div><div class="sub">${brl(pg('despesa'))} pago${acr>0.004?` · ${brl(acr)} em acréscimos`:''}${nota('despesa')}</div></div>
     <div class="card kpi"><div class="lbl">Saldo realizado</div><div class="val ${real<0?'neg':'pos'}">${brl(real)}</div><div class="sub">recebido − pago · previsto ${brl(prev)}${M.length<L.length?' · sem terceiros':''}</div></div>`; })()}

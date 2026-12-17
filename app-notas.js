@@ -15,7 +15,7 @@ VIEWS.notasPintar = () => pintarNotas();
 
 function linhasNotas(){
   const emisDe = id => nfEmis.find(e=>e.lancamento_id===id);
-  const R = lancE().filter(l=>l.tipo==='receita' && l.escopo==='escritorio');
+  const R = lancE().filter(l=>l.tipo==='receita' && l.escopo==='escritorio' && !foraRes(l));
   const linhas = [];
   R.forEach(l=>{
     const e = emisDe(l.id), canc = e && e.cancel_status==='cancelada';

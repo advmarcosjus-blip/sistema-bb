@@ -362,7 +362,7 @@ let socioPeriodo='mes';
 VIEWS.socios = () => {
   const ano=S.mes.slice(0,4);
   const noPer = d => d && (socioPeriodo==='mes' ? ym(d)===S.mes : d.slice(0,4)===ano);
-  const L = lancE().filter(l=>l.pago && l.tipo!=='transferencia' && noPer(l.data_pagamento||l.data));
+  const L = lancE().filter(l=>l.pago && l.tipo!=='transferencia' && !foraRes(l) && noPer(l.data_pagamento||l.data));
   const rec=L.filter(l=>l.tipo==='receita').reduce((s,l)=>s+Number(l.valor),0);
   const desp=L.filter(l=>l.tipo==='despesa').reduce((s,l)=>s+Number(l.valor),0);
   const res=rec-desp, totPct=S.socios.reduce((s,x)=>s+Number(x.percentual),0);
@@ -526,6 +526,8 @@ function relDados(RF=FILTROS.rel){
   if(!RF.transf) L=L.filter(l=>l.tipo!=='transferencia');
   if(RF.semCartao) L=L.filter(l=>!ehCompraCartao(l));
   // relatórios: despesas de outras pessoas e custas reembolsáveis seguem a caixinha (a lista de lançamentos e os pendentes mostram tudo)
+  // categorias que não contam no resultado ficam de fora, salvo se a própria categoria for escolhida no filtro
+  if(RF===FILTROS.rel) L=L.filter(l=>!foraRes(l) || (RF.cats||[]).includes(l.categoria_id));
   const tercSel=RF.terc||[];
   if(tercSel.length) L=L.filter(l=>l.escopo==='pessoal' && l.terceiro && tercSel.includes(l.terceiro.trim()));
   else if(RF===FILTROS.rel && !inclTerc()) L=L.filter(l=>!ehDeTerc(l));
@@ -819,7 +821,7 @@ VIEWS.cadastros = () => {
       if(!C.length) return '<div class="empty">Nenhuma conta.</div>';
       return (contas.length?tit('Contas')+contas.map(item).join(''):'')+(cartoes.length?tit('Cartões de crédito')+cartoes.map(item).join(''):''); })()}</div>
   <div class="card"><div class="row" style="margin-bottom:8px"><h3 class="grow" style="margin:0">Categorias</h3><button class="btn sm pri" onclick="formCat()">+ Categoria</button></div>
-    ${['receita','despesa'].map(t=>`<div class="muted" style="margin:10px 0 2px;font-size:12px;text-transform:uppercase">${t==='receita'?'Receitas':'Despesas'}</div>`+catsE(t).map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)}</span><button class="btn sm" onclick="formCat('${c.id}')">Editar</button></div>`).join('')).join('')}</div>
+    ${['receita','despesa'].map(t=>`<div class="muted" style="margin:10px 0 2px;font-size:12px;text-transform:uppercase">${t==='receita'?'Receitas':'Despesas'}</div>`+catsE(t).map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)}${c.fora_resultado?' <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Não conta como receita/despesa no painel e nos relatórios">fora do resultado</span>':''}</span><button class="btn sm" onclick="formCat('${c.id}')">Editar</button></div>`).join('')).join('')}</div>
   </div>`;
 };
 window.formConta = id => {
@@ -848,8 +850,13 @@ window.formCat = id => {
   const c = id?byId(S.categorias,id):{nome:'',tipo:'despesa'};
   abrirModal(`<h3>${id?'Editar':'Nova'} categoria</h3><div class="fgrid"><label class="f"><span>Nome</span><input id="caNome" value="${esc(c.nome)}"></label>
   <label class="f"><span>Tipo</span><select id="caTipo"><option value="despesa" ${c.tipo==='despesa'?'selected':''}>Despesa</option><option value="receita" ${c.tipo==='receita'?'selected':''}>Receita</option></select></label></div>
+  <label class="chk"><input type="checkbox" id="caFora" ${c.fora_resultado?'checked':''}> Não conta como receita/despesa (dinheiro de passagem)</label>
+  <p class="muted" style="font-size:12.5px;margin:-4px 0 10px">Use para dinheiro que só passa pela conta, como um valor passado na maquininha com o seu próprio cartão. Continua no saldo das contas e na fatura do cartão, mas fica fora do painel, dos relatórios e das notas fiscais.</p>
   <div class="modal-actions">${id?'<button class="btn danger" id="caDel" style="margin-right:auto">Excluir</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="caOk">Salvar</button></div>`);
   $('#caOk').onclick=async()=>{ const row={escopo:S.escopo,nome:$('#caNome').value.trim(),tipo:$('#caTipo').value}; if(!row.nome){toast('Informe o nome.');return;}
-    if(id){ await q(sb.from('categorias').update(row).eq('id',id)); Object.assign(c,row);} else { const d=await q(sb.from('categorias').insert(row).select()); S.categorias.push(...d);} fecharModal(); render(); };
+    if($('#caFora').checked || c.fora_resultado) row.fora_resultado=$('#caFora').checked;
+    const r = id ? await sb.from('categorias').update(row).eq('id',id).select() : await sb.from('categorias').insert(row).select();
+    if(r.error){ toast(/fora_resultado/.test(r.error.message||'')?'Para usar "não conta como receita/despesa", rode antes a migração 55 no Supabase.':'Erro: '+r.error.message); return; }
+    if(id) Object.assign(c,row); else S.categorias.push(...r.data); fecharModal(); render(); };
   if(id) $('#caDel').onclick=()=>confirmar('Excluir esta categoria? Os lançamentos ficam "Sem categoria".',async()=>{ await q(sb.from('categorias').delete().eq('id',id)); S.categorias=S.categorias.filter(x=>x.id!==id); S.lanc.forEach(l=>{ if(l.categoria_id===id)l.categoria_id=null; }); render(); });
 };
