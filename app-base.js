@@ -447,7 +447,7 @@ document.addEventListener('mousedown', e => { const i = e.target.closest && e.ta
   i.dataset.antes = i.value; i.dataset.ph = i.placeholder; i.placeholder = i.value; i.value = ''; });
 document.addEventListener('focusout', e => { const i = e.target; if(!i.matches || !i.matches('input[list]') || i.dataset.antes===undefined) return;
   if(!i.value) i.value = i.dataset.antes; i.placeholder = i.dataset.ph || ''; delete i.dataset.antes; delete i.dataset.ph; });
-async function q(p){ const r = await p; if(r.error){ toast(/clientes_documento_unico/.test(r.error.message) ? 'Já existe cliente cadastrado com este CPF/CNPJ.' : /processos_numero_unico/.test(r.error.message) ? 'Este processo já está cadastrado.' : /etiquetas_nome_unico|etiquetas_user_id_nome_key/.test(r.error.message) ? 'Já existe uma etiqueta com esse nome.' : 'Erro: '+r.error.message); throw r.error; } return r.data; }
+async function q(p){ const r = await p; if(r.error){ toast(/clientes_documento_unico/.test(r.error.message) ? 'Já existe cliente cadastrado com este CPF/CNPJ.' : /processos_numero_unico/.test(r.error.message) ? 'Este processo já está cadastrado.' : /etiquetas_nome_unico|etiquetas_user_id_nome_key/.test(r.error.message) ? 'Já existe uma etiqueta com esse nome.' : /credito_usado/.test(r.error.message) ? 'Para usar só parte do adiantamento do cliente, rode antes a migração 56 no Supabase.' : 'Erro: '+r.error.message); throw r.error; } return r.data; }
 async function carregar(){
   const [c,cat,cl,pr,so,me,fv,la] = await Promise.all([
     tm('Contas', q(sb.from('contas').select('*').order('nome'))),

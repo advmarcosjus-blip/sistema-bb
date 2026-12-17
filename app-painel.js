@@ -93,14 +93,19 @@ const nomeCatN = l => normNome(byId(S.categorias,l.categoria_id)?.nome).replace(
 const ehAdiantCustas = l => l.escopo==='escritorio' && l.tipo==='receita' && !l.reembolso_de && /adiantamento/.test(nomeCatN(l)) && /cust/.test(nomeCatN(l));
 const ehDevAdiant = l => l.escopo==='escritorio' && l.tipo==='despesa' && /adiantamento/.test(nomeCatN(l)) && /devolu/.test(nomeCatN(l));
 // crédito do cliente = adiantamentos recebidos − custas pagas com esse crédito − sobras devolvidas (exceto: a custa em edição)
+// quanto da custa saiu do adiantamento do cliente: tudo (devolvido_credito) ou uma parte (credito_usado); o resto é reembolso a receber
+const credUsado = l => l.tipo==='despesa' && l.reembolsavel ? (l.devolvido_credito ? Number(l.valor) : Number(l.credito_usado)||0) : 0;
+const aReembolsar = l => Math.max(0, Math.round((Number(l.valor) - credUsado(l))*100)/100);
+// reembolso já recebido do cliente: a parte do adiantamento não é mais recalculada
+const travaCred = l => (l.reembolsado && !l.devolvido_credito) || S.lanc.some(x=>x.reembolso_de===l.id && x.pago);
 window.creditoCli = (cliId, exceto) => { if(!cliId) return 0; const s=a=>a.reduce((t,l)=>t+Number(l.valor),0), d=S.lanc.filter(l=>l.cliente_id===cliId);
-  return s(d.filter(l=>ehAdiantCustas(l) && l.pago)) - s(d.filter(l=>l.tipo==='despesa' && l.reembolsavel && l.devolvido_credito && l.id!==exceto)) - s(d.filter(l=>ehDevAdiant(l) && l.pago)); };
+  return s(d.filter(l=>ehAdiantCustas(l) && l.pago)) - d.filter(l=>l.id!==exceto).reduce((t,l)=>t+credUsado(l),0) - s(d.filter(l=>ehDevAdiant(l) && l.pago)); };
 // soma dos cartões (só os que têm limite cadastrado entram em limite e disponível)
 const totCartoes = cs => { if(cs.length<2) return ''; const cl=cs.filter(c=>Number(c.limite)>0), lim=cl.reduce((a,c)=>a+Number(c.limite),0), us=cs.reduce((a,c)=>a+limiteUsado(c),0), usL=cl.reduce((a,c)=>a+limiteUsado(c),0), disp=lim-usL;
   return `<div class="list-item" style="display:block;border-top:2px solid var(--line)"><div class="row"><span class="grow"><b>Total dos cartões</b>${cl.length<cs.length?`<br><span class="muted" style="font-size:12px">${cs.length-cl.length} cartão(ões) sem limite cadastrado fora do disponível</span>`:''}</span><span><span class="muted" style="font-size:12.5px">usado ${brl(us)}</span> · <b class="${disp<0?'neg':'pos'}">${brl(disp)} disponível</b></span></div>${lim?`<div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(lim)}</div>`:''}</div>`; };
 // resumo do adiantamento do cliente: recebido, usado em custas, devolvido e saldo
 window.resumoAdiant = cliId => { const s=a=>a.reduce((t,l)=>t+Number(l.valor),0), d=S.lanc.filter(l=>l.cliente_id===cliId);
-  const rec=s(d.filter(l=>ehAdiantCustas(l)&&l.pago)), usado=s(d.filter(l=>l.tipo==='despesa'&&l.reembolsavel&&l.devolvido_credito)), dev=s(d.filter(l=>ehDevAdiant(l)&&l.pago));
+  const rec=s(d.filter(l=>ehAdiantCustas(l)&&l.pago)), usado=d.reduce((t,l)=>t+credUsado(l),0), dev=s(d.filter(l=>ehDevAdiant(l)&&l.pago));
   return {tem: d.some(ehAdiantCustas), rec, usado, dev, saldo: rec-usado-dev}; };
 // custa reembolsável e o reembolso dela: o escritório só adianta e recebe de volta; não é gasto nem ganho
 const reembPassagem = l => l.escopo==='escritorio' && ((l.tipo==='despesa' && l.reembolsavel) || (l.tipo==='receita' && !!l.reembolso_de) || ehAdiantCustas(l) || ehDevAdiant(l));

@@ -50,7 +50,7 @@ window.formLanc = (id, pre={}) => {
     <label class="f" id="wNat"><span>Honorário</span><select id="lNat"><option value="">Não é honorário</option>${Object.entries(NAT).map(([k,v])=>`<option value="${k}" ${l.natureza_honorario===k?'selected':''}>${v}</option>`).join('')}</select></label>
     <div class="s4 muted hidden" id="lSucHint" style="font-size:12.5px;margin:-4px 0 10px;color:#9a6700"></div>
     <label class="chk" id="wReemb" style="align-self:end"><input type="checkbox" id="lReemb" ${l.reembolsavel?'checked':''}> Custa reembolsável pelo cliente</label>
-    <div class="s4 hidden" id="wCredCli" style="margin:-4px 0 10px;padding:8px 12px;border-radius:7px;background:#f4f7fc"><label class="chk" style="margin:0"><input type="checkbox" id="lCredCli" ${l.devolvido_credito?'checked':''}> Descontar do adiantamento de custas do cliente</label><small class="muted" id="lCredCliTxt" style="display:block;margin-top:3px;font-size:12px"></small></div>
+    <div class="s4 hidden" id="wCredCli" style="margin:-4px 0 10px;padding:8px 12px;border-radius:7px;background:#f4f7fc;font-size:12.5px"></div>
     <label class="f" id="wCtr"><span>Nº do contrato</span><input id="lCtr" list="lCtrL" autocomplete="off" value="${esc(l.numero_contrato||'')}" placeholder="Digite ou escolha o contrato"><datalist id="lCtrL">${opcoesContrato(l.cliente_id, l.processo_id)}</datalist></label>
     <label class="f" id="wDecl"><span>Declarado (tributável)?</span><select id="lDecl"><option value="nao" ${!l.declarado?'selected':''}>Não</option><option value="sim" ${l.declarado?'selected':''}>Sim</option></select></label>
     <label class="f" id="wNf"><span>Nota fiscal emitida?</span><select id="lNf"><option value="nao" ${!l.nf_emitida?'selected':''}>Não</option><option value="sim" ${l.nf_emitida?'selected':''}>Sim</option></select></label>
@@ -130,19 +130,17 @@ window.formLanc = (id, pre={}) => {
     $('#lProc').addEventListener('change',sucFav);
     $('#lNat').onchange=()=>{ const k=$('#lNat').value; sucFav(); if(!k) return; const alvo=catsE('receita').find(c=>c.nome.toLowerCase().includes(k==='exito'?'êxito':k==='sucumbencia'?'sucumbência':k==='consulta'?'consulta':'contratu')); if(alvo) $('#lCat').value=alvo.id; };
     if(pre.reembolsavel){ setTimeout(()=>{ const a=catsE('despesa').find(c=>/custas/i.test(c.nome)); if(a) $('#lCat').value=a.id; }); }
-    // custa reembolsável de cliente com adiantamento: opção de pagar com o crédito dele
+    // custa reembolsável: o sistema usa o adiantamento do cliente sozinho; o que faltar vira reembolso a receber
     const pintaCredCli = () => { const w=$('#wCredCli'); if(!w) return; const desp=tipo==='despesa';
-      const cli=$('#lCli').value, cr=creditoCli(cli, ed?.id), on=desp && $('#lReemb').checked && !!cli;
+      const cli=$('#lCli').value, cr=Math.max(0,creditoCli(cli, ed?.id)), on=desp && $('#lReemb').checked && !!cli;
       w.classList.toggle('hidden',!on); if(!on) return;
-      // lançamento novo de cliente com crédito: já vem marcado (desmarque se ele for pagar à parte); some se o valor passar do saldo
-      { const k=$('#lCredCli'); if(!ed && k.dataset.mexeu!=='1'){ const v0=Number($('#lValor').value)||0; k.checked = cr>0.004 && v0<=cr+0.004; } }
-      const v=Number($('#lValor').value)||0, falta=$('#lCredCli').checked && v>cr+0.004;
-      const semCred = cr<=0.004 && !$('#lCredCli').checked; $('#lCredCli').disabled=semCred;
-      if(semCred){ const nA=S.lanc.filter(l=>l.cliente_id===cli && ehAdiantCustas(l)), nAb=nA.filter(l=>!l.pago).length;
-        $('#lCredCliTxt').innerHTML = `${esc(nomeCliPuro(cli))} não tem saldo de adiantamento. ` + (nAb ? `Há ${nAb} adiantamento(s) lançado(s) ainda <b>não marcado(s) como recebido(s)</b>.` : nA.length ? 'O que ele deixou já foi usado.' : 'Para ter saldo, lance o dinheiro que o cliente deixou como <b>receita</b> do escritório, com este cliente, na categoria <b>"Adiantamento de custas (cliente)"</b>, marcada como recebida.'); return; }
-      $('#lCredCliTxt').innerHTML = `Saldo do adiantamento de ${esc(nomeCliPuro(cli))}: <b>${brl(Math.max(0,cr))}</b>`+($('#lCredCli').checked?' · a custa fica quitada com esse saldo, sem lançar reembolso a receber':'')+(falta?' <span class="neg">· saldo menor que o valor da custa</span>':''); };
-    $('#lCredCli')?.addEventListener('change',()=>{ $('#lCredCli').dataset.mexeu='1'; });
-    ['#lCli','#lReemb','#lCredCli','#lValor'].forEach(s=>$(s)?.addEventListener(s==='#lValor'?'input':'change',pintaCredCli));
+      if(ed && travaCred(ed)){ w.innerHTML='O reembolso desta custa já foi recebido; o adiantamento do cliente não é mexido.'; return; }
+      const v=Number($('#lValor').value)||0, usa=Math.min(v,cr), falta=Math.round((v-usa)*100)/100, nm=esc(nomeCliPuro(cli));
+      const nA=S.lanc.filter(l=>l.cliente_id===cli && ehAdiantCustas(l)), nAb=nA.filter(l=>!l.pago).length;
+      w.innerHTML = cr<=0.004
+        ? `${nm} não tem saldo de adiantamento: ${v?`<b>${brl(v)}</b> `:'o valor '}fica a receber do cliente (reembolso).`+(nAb?` <span class="muted">Há ${nAb} adiantamento(s) lançado(s) ainda não marcado(s) como recebido(s).</span>`:'')
+        : `Adiantamento de ${nm}: <b>${brl(cr)}</b>. `+(!v?'O valor da custa sai dele; se não der, o resto fica a receber.':falta<=0.004?`A custa sai inteira do adiantamento (sobram ${brl(cr-usa)}).`:`<b>${brl(usa)}</b> saem do adiantamento e <b>${brl(falta)}</b> ficam a receber do cliente.`); };
+    ['#lCli','#lReemb','#lValor'].forEach(s=>$(s)?.addEventListener(s==='#lValor'?'input':'change',pintaCredCli));
     $('#lTipoSeg').addEventListener('click',()=>setTimeout(pintaCredCli)); pintaCredCli();
     if(pre.natureza_honorario) setTimeout(()=>$('#lNat').onchange());
     // nota emitida pelo sistema: baixar o DANFSe ou cancelar
@@ -200,10 +198,14 @@ window.formLanc = (id, pre={}) => {
       favorecido_id:favId, obs:$('#lObs').value.trim()||null};
     if(terc || ed?.terceiro) base.terceiro = terc || null; // só envia o campo quando usado (não quebra antes da migração 43)
     if(devModo==='credito' || ed?.devolvido_credito) base.devolvido_credito = devModo==='credito';
-    if(isEsc){ const usa = tipo==='despesa' && base.reembolsavel && !!base.cliente_id && !$('#wCredCli').classList.contains('hidden') && $('#lCredCli').checked;
-      if(usa){ const cr=creditoCli(base.cliente_id, ed?.id); if(valor>cr+0.004){ $('#lErr2').textContent=`O saldo do adiantamento do cliente (${brl(Math.max(0,cr))}) é menor que o valor da custa. Desmarque "Descontar do adiantamento" ou lance o adiantamento antes.`; return; }
-        base.devolvido_credito=true; base.reembolsado=true; }
-      else if(ed?.devolvido_credito && ed.escopo==='escritorio'){ base.devolvido_credito=false; base.reembolsado=false; } }
+    // custa reembolsável de cliente: usa o adiantamento que houver (na edição, o saldo sem contar esta custa)
+    const usaCred = isEsc && tipo==='despesa' && base.reembolsavel && !!base.cliente_id && !(ed && travaCred(ed));
+    let crRest = usaCred ? Math.max(0,creditoCli(base.cliente_id, ed?.id)) : 0;
+    const aplicaCred = r => { if(!usaCred){ if(ed && isEsc && (ed.devolvido_credito || Number(ed.credito_usado)>0) && !travaCred(ed)){ r.devolvido_credito=false; r.reembolsado=false; if(ed.credito_usado!=null) r.credito_usado=null; } return; }
+      const v=Number(r.valor)||0, usa=Math.round(Math.min(v,crRest)*100)/100; crRest-=usa;
+      if(usa>=v-0.004 && v>0){ r.devolvido_credito=true; r.reembolsado=true; if(ed?.credito_usado!=null) r.credito_usado=null; }
+      else { r.devolvido_credito=false; r.reembolsado=false; if(usa>0.004) r.credito_usado=usa; else if(ed?.credito_usado!=null) r.credito_usado=null; } };
+    if(ed) aplicaCred(base);
     const modoTot = !!ed && $('#lModoEd')?.value==='total';
     if(modoTot){ const pg=S.lanc.filter(x=>x.grupo_id===ed.grupo_id&&x.pago).reduce((s,x)=>s+Number(x.valor),0); if(valor<=pg){ $('#lErr2').textContent=`O total precisa ser maior que o já pago nesta série (${brl(pg)}).`; return; } }
     const nNovo = ed && $('#lNEd') ? Math.max(1,Math.min(600,Math.round(Number($('#lNEd').value)||1))) : null;
@@ -267,6 +269,7 @@ window.formLanc = (id, pre={}) => {
         if(ehCartao){ r.vencimento=fixa?vencParcela(cartao,data,i+1):vencFatura(cartao,mesFatura(cartao,d)); r.pago=false; r.data_pagamento=null; }
         else if(tipo!=='transferencia'){ r.vencimento=addMeses(venc,i); if(i>0){ r.pago=false; r.data_pagamento=null; } }
         r.previsto = !!(ehCartao && rep==='fixo' && d>hoje());
+        aplicaCred(r);
         rows.push(r);
       }
       const ins=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=ins.concat(S.lanc);
@@ -331,12 +334,12 @@ async function sincDevolucao(d, dev){
 async function sincReembolso(d){
   if(!d || d.tipo!=='despesa') return;
   const ex=S.lanc.find(x=>x.reembolso_de===d.id);
-  const quer = d.reembolsavel && d.escopo==='escritorio' && !d.devolvido_credito; // paga com o adiantamento do cliente: nada a receber
+  const quer = d.reembolsavel && d.escopo==='escritorio' && !d.devolvido_credito && aReembolsar(d)>0.004; // paga com o adiantamento do cliente: nada a receber
   if(!quer){ if(ex && !ex.pago){ await q(sb.from('lancamentos').delete().eq('id',ex.id)); S.lanc=S.lanc.filter(x=>x.id!==ex.id); } return; }
   if(d.reembolsado) return;
   const catR=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/reembolso/i.test(c.nome));
   const venc=d.vencimento||d.data;
-  const row={escopo:'escritorio',tipo:'receita',descricao:'Reembolso de custas · '+d.descricao,valor:Number(d.valor),data:d.data,vencimento:venc,categoria_id:catR?.id||null,cliente_id:d.cliente_id||null,processo_id:d.processo_id||null,favorecido_id:null,reembolso_de:d.id};
+  const row={escopo:'escritorio',tipo:'receita',descricao:'Reembolso de custas · '+d.descricao,valor:aReembolsar(d),data:d.data,vencimento:venc,categoria_id:catR?.id||null,cliente_id:d.cliente_id||null,processo_id:d.processo_id||null,favorecido_id:null,reembolso_de:d.id};
   if(ex){ if(ex.pago) return; const {reembolso_de,...u}=row; await q(sb.from('lancamentos').update(u).eq('id',ex.id)); Object.assign(ex,u); }
   else { const ins=await q(sb.from('lancamentos').insert({...row,pago:false}).select()); S.lanc=ins.concat(S.lanc); }
 }
