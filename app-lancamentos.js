@@ -441,9 +441,10 @@ window.baixar = id => {
     // ajuste: o valor pago passa a ser o valor da conta, sem guardar o previsto (não entra em juros/descontos)
     const upd={pago:true,data_pagamento:d,conta_id:c,...fpU,valor:v,valor_original: (Math.abs(v-prev)>=0.005 && !parcial && !ajuste) ? (l.valor_original??prev) : (l.valor_original??null),...nf};
     if(parcial) upd.valor_original=null;
+    // pagamento parcial: cria primeiro o saldo em aberto; se falhar, a baixa não é gravada (nada fica pela metade)
+    if(parcial && resto>0.004){ const {id:_,created_at,user_id,...rest}=l; const novo={...rest,valor:resto,valor_original:null,pago:false,data_pagamento:null,...Object.fromEntries(Object.keys(rest).filter(k=>/^(efi_|boleto_|nf_)/.test(k)).map(k=>[k,null])),nf_emitida:false,reembolso_de:null,descricao:l.descricao.replace(/ \(saldo\)$/,'')+' (saldo)'}; const ins=await q(sb.from('lancamentos').insert(novo).select()); S.lanc=ins.concat(S.lanc); }
     await q(sb.from('lancamentos').update(upd).eq('id',id)); Object.assign(l,upd);
     if(l.reembolso_de && !parcial){ const dsp=byId(S.lanc,l.reembolso_de); await q(sb.from('lancamentos').update({reembolsado:true}).eq('id',l.reembolso_de)); if(dsp) dsp.reembolsado=true; }
-    if(parcial && resto>0.004){ const {id:_,created_at,user_id,...rest}=l; const novo={...rest,valor:resto,valor_original:null,pago:false,data_pagamento:null,...Object.fromEntries(Object.keys(rest).filter(k=>/^(efi_|boleto_|nf_)/.test(k)).map(k=>[k,null])),reembolso_de:null,descricao:l.descricao.replace(/ \(saldo\)$/,'')+' (saldo)'}; const ins=await q(sb.from('lancamentos').insert(novo).select()); S.lanc=ins.concat(S.lanc); }
     fecharModal(); toast('Baixa registrada.'); render();
     if(nfSistema) setTimeout(()=>emitirNfse(id),300);
   };
