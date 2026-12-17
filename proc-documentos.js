@@ -64,6 +64,17 @@ VIEWS.p_documentos = () => {
     </div>
     <div class="muted" style="font-size:12.5px;background:#fafbfc;border-radius:8px;padding:8px 10px">No documento: "O <b>objeto</b> desta procuração é <span id="dPPrev"></span>"</div>
     <div class="err" id="dPErr"></div></div>
+  <div class="card hidden" id="dSubBox" style="margin-bottom:14px"><h3>Substabelecimento</h3>
+    <div id="sbDir" style="font-size:13px;background:#f4f7fc;border-radius:8px;padding:8px 10px;margin-bottom:10px"></div>
+    <label class="f"><span>Com reserva de poderes?</span><select id="sbRes"><option value="">Escolha...</option><option value="sim">Sim · com reserva de iguais poderes</option><option value="nao">Não · sem reserva de poderes</option></select></label>
+    <div style="font-size:12.5px;color:var(--ink2);margin:4px 0">Cliente(s) que outorgou(aram) a procuração</div><div id="sbCli"></div>
+    <div style="font-size:12.5px;color:var(--ink2);margin:10px 0 4px">Processo(s) n.º <span class="muted">(opcional)</span></div><div id="sbProc"></div>
+    <div style="font-size:12.5px;color:var(--ink2);margin:10px 0 4px">Advogado(s) que <b>substabelece(m)</b></div><div id="sbDe"></div>
+    <div style="font-size:12.5px;color:var(--ink2);margin:10px 0 4px">Advogado(s) que <b>recebe(m)</b> os poderes</div><div id="sbPara"></div>
+    <label class="f" style="margin-top:10px"><span>Finalidade (opcional)</span><input id="sbFin" placeholder="Ex.: realizar a audiência de conciliação designada para 10/02/2027"></label>
+    <datalist id="dlAdv"></datalist>
+    <div class="muted" style="font-size:12.5px">Cliente e processo vêm do passo 1, mas você pode digitar outros (inclusive quem não tem cadastro). Com um só cliente cadastrado, o documento traz a qualificação completa dele; com um só processo cadastrado, também o juízo.</div>
+    <div class="err" id="sbErr"></div></div>
   <div class="card" id="dCtrBox"><h3>3. Dados do contrato</h3><div class="muted">Escolha um contrato à esquerda para preencher valores e condições.</div></div>
   </div></div>
   <div class="card" style="margin-top:14px"><div class="row" style="flex-wrap:wrap;row-gap:10px;align-items:flex-end"><span class="grow" id="dResumo" class="muted"></span>
@@ -140,6 +151,80 @@ VIEWS.p_documentos = () => {
   $('#dPVinc').onchange=pintaProc; $('#dPFin').oninput=pintaProc;
   document.querySelectorAll('input[name=dDoc]').forEach(i=>i.addEventListener('change',pintaProc));
   window._objetoProc=objetoProc;
+  // ---- substabelecimento: quem substabelece e quem recebe (o escritório de um lado, outro(s) advogado(s) do outro) ----
+  const ehSubst = m => /sub\s*e?stabelec/i.test(m?.nome||''), ehReceb = m => /receb/i.test(m?.nome||'');
+  const advNovo = () => ({nome:'',oab:''});
+  const sbEsc = (lerPref('adv_escritorio')||[{nome:'Marcos Vinícius Barbosa Lima',oab:'161.542/MG'}]).map(a=>({...a}));
+  const sbExt = [advNovo()];
+  let sbDirAtual = null;
+  const sbModelos = () => [...document.querySelectorAll('input[name=dDoc]:checked')].map(i=>byId(S.modelos,i.value)).filter(ehSubst);
+  function sbLista(el, arr, rotulo){
+    const conhecidos=lerPref('adv_conhecidos')||[];
+    $('#dlAdv').innerHTML=conhecidos.concat(sbEsc).map(a=>`<option value="${esc(a.nome)}">${esc(a.oab||'')}</option>`).join('');
+    el.innerHTML = arr.map((a,i)=>`<div class="row" style="gap:6px;margin-bottom:6px"><input data-i="${i}" data-k="nome" list="dlAdv" autocomplete="off" placeholder="Nome do advogado" value="${esc(a.nome)}" style="flex:2;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:7px">
+      <input data-i="${i}" data-k="oab" placeholder="OAB (ex.: 161.542/MG)" value="${esc(a.oab)}" style="flex:1;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:7px">
+      <button type="button" class="btn sm" data-del="${i}" title="Remover" ${arr.length<2?'disabled':''}>✕</button></div>`).join('')+`<button type="button" class="btn sm" data-add="1">+ Adicionar advogado</button>`;
+    el.querySelectorAll('input').forEach(inp=>inp.oninput=()=>{ const a=arr[+inp.dataset.i]; a[inp.dataset.k]=inp.value;
+      if(inp.dataset.k==='nome'){ const k=conhecidos.concat(sbEsc).find(x=>x.nome===inp.value); if(k&&k.oab&&!a.oab){ a.oab=k.oab; inp.parentElement.querySelector('[data-k=oab]').value=k.oab; } } });
+    el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ arr.splice(+b.dataset.del,1); sbLista(el,arr); });
+    el.querySelector('[data-add]').onclick=()=>{ arr.push(advNovo()); sbLista(el,arr); el.querySelectorAll('[data-k=nome]')[arr.length-1].focus(); };
+  }
+  // clientes e processos digitáveis: acompanham o passo 1 até a pessoa digitar algo aqui
+  let sbCli=[''], sbProcs=[''], sbCliAuto=true, sbProcAuto=true;
+  function sbTxtLista(el, arr, ph, dl, onType){
+    el.innerHTML = arr.map((v,i)=>`<div class="row" style="gap:6px;margin-bottom:6px"><input data-i="${i}" ${dl?`list="${dl}"`:''} autocomplete="off" placeholder="${ph}" value="${esc(v)}" style="flex:1;min-width:0;padding:7px 9px;border:1px solid var(--line);border-radius:7px"><button type="button" class="btn sm" data-del="${i}" ${arr.length<2?'disabled':''}>✕</button></div>`).join('')+`<button type="button" class="btn sm" data-add="1">+ Adicionar</button>`;
+    el.querySelectorAll('input').forEach(inp=>inp.oninput=()=>{ arr[+inp.dataset.i]=inp.value; onType(); });
+    el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ arr.splice(+b.dataset.del,1); onType(); sbTxtLista(el,arr,ph,dl,onType); });
+    el.querySelector('[data-add]').onclick=()=>{ arr.push(''); onType(); sbTxtLista(el,arr,ph,dl,onType); el.querySelectorAll('input')[arr.length-1].focus(); };
+  }
+  const sbPintaCliProc=()=>{ sbTxtLista($('#sbCli'),sbCli,'Nome do cliente','dlCli',()=>sbCliAuto=false); sbTxtLista($('#sbProc'),sbProcs,'Ex.: 5001234-56.2026.8.13.0216','',()=>sbProcAuto=false); };
+  function sbSync(){ let mud=false;
+    if(sbCliAuto){ sbCli.splice(0,sbCli.length, cli?cli.nome:''); mud=true; }
+    if(sbProcAuto){ const p=byId(S.processos,$('#dProc').value); sbProcs.splice(0,sbProcs.length, p?.numero||''); mud=true; }
+    if(mud) sbPintaCliProc(); }
+  $('#dCliB').addEventListener('input',sbSync); $('#dProc').addEventListener('change',sbSync); sbSync();
+  window._soSubst = () => { const D=[...document.querySelectorAll('input[name=dDoc]:checked')].map(i=>byId(S.modelos,i.value)); return D.length>0 && D.every(ehSubst) && !document.querySelector('input[name=dCtr]:checked')?.value; };
+  function pintaSubst(){
+    const M=sbModelos(); $('#dSubBox').classList.toggle('hidden',!M.length); if(!M.length) return;
+    const dir = M.some(ehReceb) && !M.every(ehReceb) ? 'misto' : ehReceb(M[0]) ? 'receb' : 'saida';
+    $('#sbDir').innerHTML = dir==='misto' ? '<span class="neg">Marque um substabelecimento por vez (um é do escritório para outro advogado; o outro, recebido).</span>'
+      : dir==='saida' ? '<b>O escritório substabelece</b> para outro(s) advogado(s). Sai no papel timbrado do escritório.'
+      : '<b>O escritório recebe</b> o substabelecimento de outro(s) advogado(s). Sai em folha branca, sem timbre.';
+    if(dir===sbDirAtual) return; sbDirAtual=dir; if(dir==='misto') return;
+    sbLista($('#sbDe'), dir==='saida'?sbEsc:sbExt); sbLista($('#sbPara'), dir==='saida'?sbExt:sbEsc);
+  }
+  document.querySelectorAll('input[name=dDoc]').forEach(i=>i.addEventListener('change',pintaSubst));
+  // "161.542/MG", "MG 161542", "161542" -> {uf, num}
+  const oabPartes = t => { t=String(t||'').trim().toUpperCase(); let m=t.match(/^(?:OAB\s*\/?\s*)?([A-Z]{2})\s*[\/\-]?\s*(?:N\.?\s*[ºO°]?\s*)?([\d.]+[A-Z]?)$/) ; if(m) return {uf:m[1],num:m[2]};
+    m=t.match(/^(?:OAB\s*)?([\d.]+[A-Z]?)\s*[\/\-]?\s*([A-Z]{2})$/); if(m) return {uf:m[2],num:m[1]}; return null; };
+  const numOab = n => /^\d{4,}$/.test(n) ? n.replace(/\B(?=(\d{3})+(?!\d))/g,'.') : n;
+  window._dadosSubst = () => { const p=byId(S.processos,$('#dProc').value);
+    const M=sbModelos(); if(!M.length) return {};
+    const err=m=>{ $('#sbErr').textContent=m; $('#dSubBox').scrollIntoView({block:'center'}); throw new Error(m); };
+    $('#sbErr').textContent='';
+    if(sbDirAtual==='misto') err('Substabelecimento: marque um modelo por vez.');
+    const res=$('#sbRes').value; if(!res){ $('#sbRes').style.borderColor='var(--bad)'; err('Substabelecimento: informe se é com ou sem reserva de poderes.'); }
+    const dir=sbDirAtual, de=(dir==='saida'?sbEsc:sbExt).filter(a=>a.nome.trim()||a.oab.trim()), para=(dir==='saida'?sbExt:sbEsc).filter(a=>a.nome.trim()||a.oab.trim());
+    const prep=(L,quem)=>{ if(!L.length) err(`Substabelecimento: informe o advogado que ${quem}.`);
+      return L.map((a,i)=>{ if(!a.nome.trim()) err('Substabelecimento: falta o nome do advogado da OAB '+a.oab+'.');
+        const o=oabPartes(a.oab); if(!o) err(`Substabelecimento: confira a OAB de ${a.nome.trim()} (ex.: 161.542/MG).`);
+        return {sep:i===0?'':i===L.length-1?' e ':', ', adv_nome:a.nome.trim(), adv_oab:`OAB/${o.uf} n.º ${numOab(o.num)}`, adv_oab_curta:`OAB/${o.uf} ${numOab(o.num)}`}; }); };
+    const sd=prep(de,'substabelece'), sp=prep(para,'recebe os poderes');
+    const fin=$('#sbFin').value.trim().replace(/\.$/,'');
+    const C=sbCli.map(x=>x.trim()).filter(Boolean), PR=sbProcs.map(x=>x.trim()).filter(Boolean);
+    if(!C.length) err('Substabelecimento: informe o nome do cliente que outorgou a procuração.');
+    const umCad = cli && C.length===1 && C[0]===cli.nome, q=umCad?qualificacao(cli).split(MARCA).join(''):'';
+    const umProc = PR.length===1 && p && p.numero===PR[0];
+    // memória: advogados do escritório e os outros já digitados (sugestões nas próximas vezes)
+    salvarPref('adv_escritorio', sbEsc.filter(a=>a.nome.trim()).map(a=>({nome:a.nome.trim(),oab:a.oab.trim()})));
+    const conh=(lerPref('adv_conhecidos')||[]).filter(k=>!sbExt.some(a=>a.nome.trim()===k.nome)); salvarPref('adv_conhecidos', sbExt.filter(a=>a.nome.trim()).map(a=>({nome:a.nome.trim(),oab:a.oab.trim()})).concat(conh).slice(0,60));
+    return { subst_de:sd, subst_para:sp, assin_subst:sd, _cliNomes:C.join(', '),
+      subst_cli: C.map((n,i)=>({sep:i===0?'':i===C.length-1?' e ':', ', cli_nome:n})), subst_qual: q?', '+q:'',
+      subst_verbo: sd.length>1?'substabelecem':'substabelece', lhe: sd.length>1?'lhes':'lhe',
+      reserva_txt: res==='sim'?'com reserva de iguais poderes para si':'sem reserva de poderes',
+      reserva_titulo: res==='sim'?'com reserva de poderes':'sem reserva de poderes',
+      objeto_subst: (PR.length?`, nos autos do${PR.length>1?'s processos':' processo'} n.º ${PR.map((x,i)=>(i===0?'':i===PR.length-1?' e ':', ')+x).join('')}${umProc&&p.vara?', em trâmite perante o '+juizo(p.vara):''}`:'')+(fin?`, especificamente para ${fin}`:'') };
+  };
   $('#dProc').onchange=async()=>{ await montaCtr(); pintaProc(); sugerirDescFin(); };
   document.querySelectorAll('input[name=dCtr]').forEach(r=>r.onchange=()=>montaCtr());
   const sugerirDescFin=()=>{ const i=$('#dDescFin'); if(!i || i.dataset.manual) return; i.value=descCurtaContrato($('#c_objeto')?.value || (typeof itensDigitados==='function'?itensDigitados()[0]?.descricao:''), byId(S.processos,$('#dProc').value)?.numero); };
@@ -198,12 +283,15 @@ VIEWS.p_documentos = () => {
     const h=$('#cUltParc'); if(h) h.textContent = n>1 && Math.abs(ult-vp)>0.004 ? 'Última parcela: '+brl(ult) : '';
   }
   function dadosDoc(){
-    if(!cli) throw new Error('Escolha o cliente.');
+    if(!cli){ // substabelecimento não exige cliente cadastrado: os nomes são digitados no quadro dele
+      if(window._soSubst()) return Object.assign({cidade:$('#dCid').value.trim(), data_extenso:dataExtenso($('#dData').value)}, window._dadosSubst());
+      throw new Error('Escolha o cliente.'); }
     if(precisaRep(cli) && !byId(S.clientes,cli.representante_id)) throw new Error((cli.tipo==='PJ'?'Informe o sócio/representante da empresa':'Informe o representante legal do cliente menor ou incapaz')+' no cadastro do cliente antes de gerar.');
     const p=byId(S.processos,$('#dProc').value), dt=$('#dData').value;
     const temProc=[...document.querySelectorAll('input[name=dDoc]:checked')].some(i=>/procura/i.test(byId(S.modelos,i.value)?.nome||''));
     const d={objeto_proc:window._objetoProc(temProc), nome:cli.nome,nacionalidade:cli.nacionalidade||'',naturalidade:[cli.naturalidade,cli.naturalidade_uf].filter(Boolean).join('/'),naturalidade_uf:cli.naturalidade_uf||'',nome_mae:cli.nome_mae||'',nome_pai:cli.nome_pai||'',...extrasCli(cli),estado_civil:cli.estado_civil||'',profissao:cli.profissao||'',rg:cli.rg||'',orgao_rg:cli.orgao_rg||'',cpf:cli.documento||'',endereco:cli.endereco||'', qualificacao:qualificacao(cli).split(MARCA).join(''), ...qualPartes(cli), assinatura:assinatura(cli),
       cidade:$('#dCid').value.trim(),data_extenso:dataExtenso(dt),numero_processo:p?.numero||'',vara:p?.vara||'',parte_contraria:p?.parte_contraria||''};
+    Object.assign(d, window._dadosSubst());
     ctrTags.forEach(t=>{ const el=$('#c_'+t); if(el && el.type!=='date' && el.type!=='number') d[t]=el.value.trim(); });
     d.inst_sufixo=instSufixo(d.instancias);
     if($('#dDescFin')) d.desc_fin=$('#dDescFin').value.trim();
@@ -245,8 +333,9 @@ VIEWS.p_documentos = () => {
       const doc=new window.docxtemplater(new PizZip(await baixarModelo(m)),{paragraphLoop:true,linebreaks:true,nullGetter:()=>''});
       doc.render(d);
       const blob=doc.getZip().generate({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
-      arquivos.push({nome:`${m.nome} - ${cli.nome}`.replace(/[\\/:*?"<>|]/g,'-'), blob});
+      arquivos.push({nome:`${m.nome} - ${cli?cli.nome:d._cliNomes}`.replace(/[\\/:*?"<>|]/g,'-'), blob});
     }
+    if(modoPdf==='assinar' && !cli){ $('#dErr').textContent='Para enviar para assinatura, escolha o cliente no passo 1.'; return; }
     if(modoPdf==='assinar'){
       const b=$('#dAss'); b.disabled=true; b.textContent='Preparando PDF...';
       try{ // cada documento vai separado (PDF e registro de assinatura próprios), todos no mesmo link
