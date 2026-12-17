@@ -376,7 +376,31 @@ VIEWS.pendentes = () => {
 
 /* ---------- CARTÕES ---------- */
 let CART_ABA='fatura';
-const FTF0 = () => ({per:'mes', fde:'', fate:'', cde:'', cate:'', cartao:'', busca:'', cat:'', fav:'', tipo:'', sit:'', vmin:'', vmax:''});
+const FTF0 = () => ({per:'mes', fde:'', fate:'', cde:'', cate:'', cartao:[], busca:'', cat:[], fav:[], tipo:[], sit:[], parc:[], vmin:'', vmax:''});
+/* filtros de escolha múltipla dos cartões (FTF = fatura do mês, CRF = relatório): lista vazia = todos */
+const filtroAtivo = (F,P0,k) => Array.isArray(P0[k]) ? F[k].length>0 : F[k]!==P0[k];
+const tipoCompra = l => l.recorrente ? 'fixo' : l.total_parcelas>1 ? 'parc' : 'vista';
+const OPS_TIPO = [['compras','Compras'],['estornos','Estornos']], OPS_PARC = [['vista','À vista'],['parc','Parceladas'],['fixo','Fixos mensais']];
+const txtMs = (sel, ops) => sel.map(v=>(ops.find(o=>o[0]===v)||[v,v])[1]).join(', ');
+function msCart(o, k, todos, nome, ops){
+  const F=o==='FTF'?FTF:CRF, sel=F[k];
+  const resumo = !sel.length ? todos : sel.length===1 ? (ops.find(x=>x[0]===sel[0])||[0,nome])[1] : sel.length+' '+nome;
+  return `<details class="ms" data-ms="${o}-${k}"><summary${sel.length?' style="border-color:var(--accent);font-weight:600"':''}>${esc(resumo)} ▾</summary><div class="ms-box">
+    ${ops.length>8?`<input placeholder="Filtrar..." oninput="this.parentElement.querySelectorAll('label').forEach(x=>x.style.display=x.textContent.toLowerCase().includes(this.value.toLowerCase())?'':'none')">`:''}
+    ${ops.map(([v,t])=>`<label><input type="checkbox" value="${esc(v)}" ${sel.includes(v)?'checked':''} onchange="msCartTog('${o}','${k}',this.value,this.checked)"> ${esc(t)}</label>`).join('')}
+    ${sel.length?`<button class="btn sm" style="margin-top:6px" onclick="msCartTog('${o}','${k}',null)">Limpar (${esc(todos.toLowerCase())})</button>`:''}</div></details>`;
+}
+window.msCartTog = (o,k,v,on) => { const F=o==='FTF'?FTF:CRF;
+  F[k] = v===null ? [] : on ? [...new Set([...F[k],v])] : F[k].filter(x=>x!==v);
+  const y=window.scrollY; render(); window.scrollTo(0,y);
+  if(v!==null) document.querySelector(`details[data-ms="${o}-${k}"]`)?.setAttribute('open',''); };
+/* recolher/expandir os lançamentos de cada cartão (para ver só os totais) */
+let FAT_REC = lsGet('fbb_fat_rec','0')==='1', CR_REC = lsGet('fbb_cr_rec','0')==='1';
+const FAT_TOG = new Set(); // cartões abertos/fechados ao contrário do padrão
+const fatAberto = id => FAT_REC ? FAT_TOG.has(id) : !FAT_TOG.has(id);
+window.fatTog = id => { FAT_TOG.has(id)?FAT_TOG.delete(id):FAT_TOG.add(id); const y=window.scrollY; render(); window.scrollTo(0,y); };
+window.fatRecTodos = () => { FAT_REC=!FAT_REC; FAT_TOG.clear(); lsSet('fbb_fat_rec',FAT_REC?'1':'0'); const y=window.scrollY; render(); window.scrollTo(0,y); };
+window.crRecTog = () => { CR_REC=!CR_REC; lsSet('fbb_cr_rec',CR_REC?'1':'0'); const y=window.scrollY; render(); window.scrollTo(0,y); };
 /* meses de fatura cobertos pelo período escolhido (padrão: o mês do topo) */
 function mesesFatura(){
   const m=S.mes, add=(x,n)=>ym(addMeses(x+'-01',n)); let a=m, b=m;
@@ -389,63 +413,63 @@ function mesesFatura(){
 }
 const FTF = FTF0();
 const filtraFat = L => L.filter(l=>{
-  if(FTF.tipo==='compras' && l.tipo!=='despesa') return false; if(FTF.tipo==='estornos' && l.tipo!=='receita') return false;
+  if(FTF.tipo.length && !FTF.tipo.includes(l.tipo==='receita'?'estornos':'compras')) return false;
   if(FTF.cde && l.data<FTF.cde) return false; if(FTF.cate && l.data>FTF.cate) return false;
-  if(FTF.cat && (l.categoria_id||'∅')!==FTF.cat) return false;
-  if(FTF.fav && (l.favorecido_id||'∅')!==FTF.fav) return false;
+  if(FTF.cat.length && !FTF.cat.includes(l.categoria_id||'∅')) return false;
+  if(FTF.fav.length && !FTF.fav.includes(l.favorecido_id||'∅')) return false;
   const pv=l.previsto&&!l.pago;
-  if(FTF.sit==='conf' && pv) return false; if(FTF.sit==='prev' && !pv) return false;
-  if(FTF.sit==='parc' && !(l.total_parcelas>1)) return false; if(FTF.sit==='fixo' && !l.recorrente) return false;
+  if(FTF.sit.length && !FTF.sit.includes(pv?'prev':'conf')) return false;
+  if(FTF.parc.length && !FTF.parc.includes(tipoCompra(l))) return false;
   if(FTF.vmin!=='' && Number(l.valor)<Number(FTF.vmin)) return false; if(FTF.vmax!=='' && Number(l.valor)>Number(FTF.vmax)) return false;
   if(FTF.busca){ const b=FTF.busca.toLowerCase(); if(!(l.descricao+' '+nomeFav(l.favorecido_id)+' '+nomeCat(l.categoria_id)).toLowerCase().includes(b)) return false; }
   return true; });
 function filtrosFatura(cartoes){
-  const sel=(k,ops)=>`<select onchange="FTF.${k}=this.value;render()">${ops.map(([v,t])=>`<option value="${v}" ${FTF[k]===v?'selected':''}>${esc(t)}</option>`).join('')}</select>`;
   const ids=cartoes.map(c=>c.id), Lm=S.lanc.filter(l=>ids.includes(l.conta_id)&&l.tipo!=='transferencia');
   const cats=[...new Set(Lm.map(l=>l.categoria_id).filter(Boolean))].map(id=>[id,nomeCat(id)]).sort((a,b)=>a[1].localeCompare(b[1]));
   const favs=[...new Set(Lm.map(l=>l.favorecido_id).filter(Boolean))].map(id=>[id,nomeFav(id)]).sort((a,b)=>a[1].localeCompare(b[1]));
-  const P0=FTF0(), ativos=Object.keys(P0).filter(k=>!['busca','fde','fate'].includes(k)&&FTF[k]!==P0[k]).length;
+  const P0=FTF0(), ativos=Object.keys(P0).filter(k=>!['busca','fde','fate'].includes(k)&&filtroAtivo(FTF,P0,k)).length;
   const lab=t=>`<span class="muted" style="font-size:12.5px;min-width:120px">${t}</span>`;
   const avanc=`<div class="card no-print" style="margin-bottom:14px;display:grid;gap:10px">
     <div class="filters" style="margin:0">${lab('Período das faturas')}<select onchange="FTF.per=this.value;if(this.value==='pers'&&!FTF.fde){FTF.fde=S.mes;FTF.fate=S.mes;}render()">${[['mes','Mês selecionado no topo'],['prox3','Este e os 2 próximos meses'],['ult3','Últimos 3 meses'],['ult6','Últimos 6 meses'],['ult12','Últimos 12 meses'],['ano','Ano inteiro'],['tudo','Todo o período'],['pers','Personalizado']].map(([v,t])=>`<option value="${v}" ${FTF.per===v?'selected':''}>${t}</option>`).join('')}</select>
       ${FTF.per==='pers'?`<span class="muted">de</span><input type="month" value="${FTF.fde}" onchange="FTF.fde=this.value;render()"><span class="muted">até</span><input type="month" value="${FTF.fate}" onchange="FTF.fate=this.value;render()">`:`<span class="muted" style="font-size:12.5px">${(()=>{const M=mesesFatura();return M.length>1?nomeFat(M[0])+' a '+nomeFat(M[M.length-1]):nomeFat(M[0]);})()}${FTF.per==='tudo'?'':' (use ‹ › no topo para mover)'}</span>`}</div>
     <div class="filters" style="margin:0">${lab('Data da compra')}<input type="date" value="${FTF.cde}" onchange="FTF.cde=this.value;render()"><span class="muted">até</span><input type="date" value="${FTF.cate}" onchange="FTF.cate=this.value;render()"></div>
-    <div class="filters" style="margin:0">${lab('Cartão e tipo')}${sel('cartao',[['','Todos os cartões'],...cartoes.map(c=>[c.id,c.nome])])}${sel('tipo',[['','Compras e estornos'],['compras','Só compras'],['estornos','Só estornos']])}</div>
-    <div class="filters" style="margin:0">${lab('Classificação')}${sel('cat',[['','Todas as categorias'],...cats,['∅','Sem categoria']])}${sel('fav',[['','Todos os estabelecimentos'],...favs,['∅','Sem estabelecimento']])}</div>
-    <div class="filters" style="margin:0">${lab('Situação e valor')}${sel('sit',[['','Confirmados e previstos'],['conf','Só confirmados'],['prev','Só previstos'],['parc','Só parceladas'],['fixo','Só fixos mensais']])}
+    <div class="filters" style="margin:0">${lab('Cartão e tipo')}${msCart('FTF','cartao','Todos os cartões','cartões',cartoes.map(c=>[c.id,c.nome]))}${msCart('FTF','tipo','Compras e estornos','tipos',OPS_TIPO)}</div>
+    <div class="filters" style="margin:0">${lab('Classificação')}${msCart('FTF','cat','Todas as categorias','categorias',[...cats,['∅','Sem categoria']])}${msCart('FTF','fav','Todos os estabelecimentos','estabelecimentos',[...favs,['∅','Sem estabelecimento']])}</div>
+    <div class="filters" style="margin:0">${lab('Situação e valor')}${msCart('FTF','sit','Confirmados e previstos','situações',[['conf','Confirmados'],['prev','Previstos (não confirmados)']])}${msCart('FTF','parc','À vista, parceladas e fixos','tipos de compra',OPS_PARC)}
       <span class="muted">Valor de</span><input type="number" step="0.01" placeholder="mín." value="${FTF.vmin}" onchange="FTF.vmin=this.value;render()" style="width:110px"><span class="muted">a</span><input type="number" step="0.01" placeholder="máx." value="${FTF.vmax}" onchange="FTF.vmax=this.value;render()" style="width:110px">
       <span class="grow"></span>${ativos||FTF.busca?`<button class="btn sm" onclick="Object.assign(FTF,FTF0());render()">Limpar filtros</button>`:''}</div></div>`;
   // busca e exportar ficam ao lado do botão dos filtros (visíveis com os filtros recolhidos), igual às outras telas
   return caixaFiltros('fat', avanc, ativos, `<input id="ftB" placeholder="Buscar descrição, estabelecimento, categoria..." value="${esc(FTF.busca)}" style="flex:1;min-width:220px;max-width:520px">
-    <span class="grow"></span><button class="btn" onclick="exportarFatura('excel')">Exportar Excel</button><button class="btn" onclick="exportarFatura('pdf')">PDF / imprimir</button>`);
+    <span class="grow"></span><button class="btn" onclick="fatRecTodos()" title="Recolhe ou mostra a lista de lançamentos de todos os cartões">${FAT_REC?'▾ Mostrar lançamentos':'▴ Ver só os totais'}</button><button class="btn" onclick="exportarFatura('excel')">Exportar Excel</button><button class="btn" onclick="exportarFatura('pdf')">PDF / imprimir</button>`);
 }
 window.exportarFatura = modo => {
-  const cartoes=contasE().filter(c=>c.tipo==='cartao'&&c.ativo&&(!FTF.cartao||c.id===FTF.cartao)); const L=[];
+  const cartoes=contasE().filter(c=>c.tipo==='cartao'&&c.ativo&&(!FTF.cartao.length||FTF.cartao.includes(c.id))); const L=[];
   const meses=mesesFatura();
   cartoes.forEach(c=>filtraFat(S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && meses.includes(faturaDe(c,l))).map(l=>({...l,_c:c,_fat:faturaDe(c,l)}))).sort((a,b)=>a._fat.localeCompare(b._fat)||a.data.localeCompare(b.data)).forEach(l=>L.push(l)));
   const sitT=l=>(l.tipo==='receita'?'Estorno · ':'')+(l.pago?'Fatura paga':(l.previsto?'Previsto (não confirmado)':'Confirmado'));
-  const ftxt=[meses.length>1?'Faturas de '+nomeFat(meses[0])+' a '+nomeFat(meses[meses.length-1]):'Fatura de '+MESES[+meses[0].slice(5)-1]+' de '+meses[0].slice(0,4), FTF.cde||FTF.cate?'Compras de '+(fdata(FTF.cde)||'início')+' a '+(fdata(FTF.cate)||'hoje'):'', FTF.tipo==='compras'?'Só compras':FTF.tipo==='estornos'?'Só estornos':'', FTF.cartao?'Cartão: '+nomeContaA(FTF.cartao):'Todos os cartões', FTF.cat?'Categoria: '+(FTF.cat==='∅'?'sem categoria':nomeCat(FTF.cat)):'', FTF.fav?'Estabelecimento: '+(FTF.fav==='∅'?'sem':nomeFav(FTF.fav)):'',
-    {conf:'Só confirmados',prev:'Só previstos',parc:'Só parceladas',fixo:'Só fixos mensais'}[FTF.sit]||'', FTF.vmin||FTF.vmax?'Valor '+(FTF.vmin?'de '+brl(+FTF.vmin):'')+(FTF.vmax?' até '+brl(+FTF.vmax):''):'', FTF.busca?'Busca: '+FTF.busca:''].filter(Boolean);
+  const ftxt=[meses.length>1?'Faturas de '+nomeFat(meses[0])+' a '+nomeFat(meses[meses.length-1]):'Fatura de '+MESES[+meses[0].slice(5)-1]+' de '+meses[0].slice(0,4), FTF.cde||FTF.cate?'Compras de '+(fdata(FTF.cde)||'início')+' a '+(fdata(FTF.cate)||'hoje'):'', FTF.tipo.length?'Tipo: '+txtMs(FTF.tipo,OPS_TIPO):'', FTF.cartao.length?(FTF.cartao.length>1?'Cartões: ':'Cartão: ')+FTF.cartao.map(nomeContaA).join(', '):'Todos os cartões', FTF.cat.length?'Categoria: '+FTF.cat.map(x=>x==='∅'?'sem categoria':nomeCat(x)).join(', '):'', FTF.fav.length?'Estabelecimento: '+FTF.fav.map(x=>x==='∅'?'sem':nomeFav(x)).join(', '):'',
+    FTF.sit.length?txtMs(FTF.sit,[['conf','Confirmados'],['prev','Previstos']]):'', FTF.parc.length?txtMs(FTF.parc,OPS_PARC):'', FTF.vmin||FTF.vmax?'Valor '+(FTF.vmin?'de '+brl(+FTF.vmin):'')+(FTF.vmax?' até '+brl(+FTF.vmax):''):'', FTF.busca?'Busca: '+FTF.busca:''].filter(Boolean);
   relatorioLista({modo, itens:L, cols:[['fat','Fatura',l=>nomeFat(l._fat)],['cart','Cartão',l=>l._c.nome],['data','Data da compra',l=>fdata(l.data)],['desc','Descrição',l=>l.descricao+(l.recorrente?' (fixo mensal)':l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:'')+(l.escopo==='escritorio'&&S.escopo==='pessoal'?' · ESCRITÓRIO':'')],
       ['fav','Estabelecimento',l=>nomeFav(l.favorecido_id)],['cat','Categoria',l=>nomeCat(l.categoria_id)],['sit','Situação',sitT],['obs','Observações',l=>l.obs&&!l.obs.startsWith('fatura:')?textoPuro(l.obs):''],['valor','Valor',l=>(l.tipo==='receita'?-1:1)*Number(l.valor),true]],
     presets:[['simples','Simples',['data','desc','valor']],['completo','Completo',['fat','cart','data','desc','fav','cat','sit','valor']]],
     filtrosTxt:ftxt, lsKey:'fbb_fat_cols', padrao:'fat,cart,data,desc,cat,sit,valor', titulo:'Fatura do cartão de crédito', arquivo:'Fatura', largas:['obs']});
 };
-const CRF0 = () => ({cartao:'', per:'', de:'', ate:'', cde:'', cate:'', cat:'', fav:'', sit:'', parc:'', tipo:'', vmin:'', vmax:'', busca:''});
+const CRF0 = () => ({cartao:[], per:'', de:'', ate:'', cde:'', cate:'', cat:[], fav:[], sit:[], parc:[], tipo:[], vmin:'', vmax:'', busca:''});
 const CRF = Object.assign(CRF0(), {agr:'fatura'});
 VIEWS.cartoes = () => {
   const cartoes = contasE().filter(c=>c.tipo==='cartao' && c.ativo);
   if(!cartoes.length){ $('#view').innerHTML='<div class="card empty">Nenhum cartão cadastrado. Cadastre em "Contas e categorias", com tipo "Cartão de crédito".</div>'; return; }
   const abas=`<div class="seg no-print" style="margin-bottom:14px">${[['fatura','Fatura do mês'],['relatorio','Relatório do cartão']].map(([k,t])=>`<button class="${CART_ABA===k?'on':''}" onclick="CART_ABA='${k}';render()">${t}</button>`).join('')}</div>`;
   if(CART_ABA==='relatorio'){ $('#view').innerHTML = abas + relCartao(cartoes); ligarRelCartao(); return; }
-  const filtrado = Object.keys(FTF0()).some(k=>!['per'].includes(k)&&FTF[k]!==FTF0()[k]);
+  const filtrado = Object.keys(FTF0()).some(k=>!['per'].includes(k)&&filtroAtivo(FTF,FTF0(),k));
+  const cartSel = cartoes.filter(c=>!FTF.cartao.length||FTF.cartao.includes(c.id));
   const meses=mesesFatura(), multi=meses.length>1, mIni=meses[0], mFim=meses[meses.length-1];
   const sg=l=>l.tipo==='receita'?-1:1, vl=l=>sg(l)*Number(l.valor);
-  const resumoCart = (()=>{ if(FTF.cartao || cartoes.length<2) return ''; const cl=cartoes.filter(c=>Number(c.limite)>0), lim=cl.reduce((a,c)=>a+Number(c.limite),0), us=cartoes.reduce((a,c)=>a+limiteUsado(c),0), disp=lim-cl.reduce((a,c)=>a+limiteUsado(c),0);
+  const resumoCart = (()=>{ const cartoes=cartSel; if(cartoes.length<2) return ''; const cl=cartoes.filter(c=>Number(c.limite)>0), lim=cl.reduce((a,c)=>a+Number(c.limite),0), us=cartoes.reduce((a,c)=>a+limiteUsado(c),0), disp=lim-cl.reduce((a,c)=>a+limiteUsado(c),0);
     return `<div class="grid g3" style="margin-bottom:14px"><div class="card kpi"><div class="lbl">Limite total dos cartões</div><div class="val">${brl(lim)}</div><div class="sub">${cl.length} cartão(ões)${cl.length<cartoes.length?` · ${cartoes.length-cl.length} sem limite cadastrado`:''}</div></div>
       <div class="card kpi"><div class="lbl">Limite usado (hoje)</div><div class="val">${brl(us)}</div></div>
       <div class="card kpi"><div class="lbl">Crédito disponível (hoje)</div><div class="val ${disp<0?'neg':'pos'}">${brl(disp)}</div><div class="sub">soma de todos os cartões</div></div></div>`; })();
-  $('#view').innerHTML = abas + filtrosFatura(cartoes) + resumoCart + cartoes.filter(c=>!FTF.cartao||c.id===FTF.cartao).map(c=>{
+  $('#view').innerHTML = abas + filtrosFatura(cartoes) + resumoCart + cartSel.map(c=>{
     const todos = S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && meses.includes(faturaDe(c,l))).map(l=>({...l,_fat:faturaDe(c,l)}))
       .sort((a,b)=>a._fat.localeCompare(b._fat)||a.data.localeCompare(b.data));
     const ehPv=l=>l.previsto&&!l.pago;
@@ -458,17 +482,18 @@ VIEWS.cartoes = () => {
     const usado = -saldoConta(c);
     const venc = vencFatura(c,mIni);
     const linha = (l,cinza) => `<tr${cinza?' style="color:#8a8f98"':''}>${multi?`<td>${nomeFat(l._fat)}</td>`:''}<td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}${l.escopo==='escritorio'&&S.escopo==='pessoal'?' <span class="pill neu" style="font-size:11px;padding:1px 7px" title="Despesa do escritório paga com este cartão">🏢 Escritório</span>':''}${pillTerc(l)}${l.tipo==='receita'?' <span class="pill ok" style="font-size:11px;padding:1px 7px">estorno</span>':''}${l.favorecido_id?`<br><span class="muted" style="font-size:12px">${esc(nomeFav(l.favorecido_id))}</span>`:''}</td><td>${esc(nomeCat(l.categoria_id))}</td><td class="num">${brl(vl(l))}</td><td class="num">${deTerceiro(l)&&!foiDevolvida(l)?`<button class="btn sm" onclick="registrarDevolucao(['${l.id}'])">↩ Devolveu</button> `:''}<button class="btn sm" onclick="formLanc('${l.id}')">Editar</button></td></tr>`;
-    const nc = multi?4:3;
+    const nc = multi?4:3, aberto = fatAberto(c.id);
     return `<div class="card" style="margin-bottom:14px">
       <div class="row" style="margin-bottom:10px"><h3 class="grow" style="margin:0">${esc(c.nome)}</h3>
         <span class="muted">Fecha dia ${c.dia_fechamento||'?'}${multi?'':` · vence ${fdata(venc)}`}</span>
-        ${multi?'':pago>=total-0.005&&total>0?'<span class="pill ok">Fatura paga</span>':total>0?`<button class="btn sm pri" onclick="pagarFatura('${c.id}',${total-pago},'${mIni}')">Pagar fatura</button>`:''}</div>
+        ${multi?'':pago>=total-0.005&&total>0?'<span class="pill ok">Fatura paga</span>':total>0?`<button class="btn sm pri" onclick="pagarFatura('${c.id}',${total-pago},'${mIni}')">Pagar fatura</button>`:''}
+        ${todos.length?`<button class="btn sm no-print" onclick="fatTog('${c.id}')">${aberto?'▴ Esconder lançamentos':`▾ Ver lançamentos (${L.length})`}</button>`:''}</div>
       <div class="grid g3" style="margin-bottom:10px">
         <div class="kpi"><div class="lbl">${multi?`Faturas de ${nomeFat(mIni)} a ${nomeFat(mFim)}`:`Fatura de ${MESES[+mIni.slice(5)-1]}${mIni.slice(0,4)!==ym(hoje()).slice(0,4)?' '+mIni.slice(0,4):''}`}</div><div class="val">${brl(total)}</div>${pago?`<div class="sub">${brl(pago)} pago</div>`:''}${totPrevAll?`<div class="sub" style="color:#9a6700">+ ${brl(totPrevAll)} previsto, não confirmado (${brl(total+totPrevAll)} com previstos)</div>`:''}</div>
         <div class="kpi"><div class="lbl">Limite usado (hoje)</div><div class="val">${brl(usado)}</div></div>
         <div class="kpi"><div class="lbl">Limite disponível (hoje)</div><div class="val">${c.limite?brl(c.limite-usado):'—'}</div></div>
       </div>
-      ${L.length?`<table><thead><tr>${multi?'<th>Fatura</th>':''}<th>Data</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th></th></tr></thead><tbody>${conf.map(l=>linha(l,false)).join('')}
+      ${!aberto?'':L.length?`<table><thead><tr>${multi?'<th>Fatura</th>':''}<th>Data</th><th>Descrição</th><th>Categoria</th><th class="num">Valor</th><th></th></tr></thead><tbody>${conf.map(l=>linha(l,false)).join('')}
         ${conf.length?`<tr><td colspan="${nc}"><b>Total confirmado${filtrado?' (filtrado)':''}</b></td><td class="num"><b>${brl(conf.reduce((s,l)=>s+vl(l),0))}</b></td><td></td></tr>`:''}
         ${prevs.length?`<tr><td colspan="${nc+2}" style="background:#fff8ec;color:#9a6700;font-weight:600;font-size:12.5px">Previstos, ainda não confirmados (fora do total da fatura e do limite)</td></tr>
         ${prevs.map(l=>linha(l,true)).join('')}
