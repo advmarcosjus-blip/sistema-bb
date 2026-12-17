@@ -128,7 +128,7 @@ function googleLink(e){
   const p=byId(S.processos,e.processo_id), d=e.data.replace(/-/g,'');
   let dates; if(e.hora){ const [hh,mm]=e.hora.slice(0,5).split(':').map(Number); const fim=new Date(2000,0,1,hh+1,mm); dates=`${d}T${e.hora.slice(0,5).replace(':','')}00/${d}T${String(fim.getHours()).padStart(2,'0')}${String(fim.getMinutes()).padStart(2,'0')}00`; }
   else { dates=`${d}/${addDias(e.data,1).replace(/-/g,'')}`; }
-  const det=[nomeTipoEv(e.tipo), p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', textoPuro(e.descricao)].filter(Boolean).join('\n');
+  const det=[nomeTipoEv(e.tipo), p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):e.cliente_id?'Cliente: '+nomeCli(e.cliente_id):'', textoPuro(e.descricao)].filter(Boolean).join('\n');
   return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text='+encodeURIComponent(e.titulo)+'&dates='+dates+'&ctz=America/Sao_Paulo&details='+encodeURIComponent(det)+(e.local?'&location='+encodeURIComponent(e.local):'');
 }
 window.exportarIcs = () => {
@@ -140,7 +140,7 @@ window.exportarIcs = () => {
     linhas.push('BEGIN:VEVENT','UID:'+e.id+'@financas-bb','DTSTAMP:'+stamp);
     if(e.hora){ const [hh,mm]=e.hora.slice(0,5).split(':').map(Number), fim=new Date(2000,0,1,hh+1,mm); linhas.push('DTSTART;TZID=America/Sao_Paulo:'+d+'T'+e.hora.slice(0,5).replace(':','')+'00','DTEND;TZID=America/Sao_Paulo:'+d+'T'+String(fim.getHours()).padStart(2,'0')+String(fim.getMinutes()).padStart(2,'0')+'00'); }
     else linhas.push('DTSTART;VALUE=DATE:'+d,'DTEND;VALUE=DATE:'+addDias(e.data,1).replace(/-/g,''));
-    linhas.push('SUMMARY:'+escI((nomeTipoEv(e.tipo)?nomeTipoEv(e.tipo)+': ':'')+e.titulo), 'DESCRIPTION:'+escI([p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):'', textoPuro(e.descricao)].filter(Boolean).join('\n')));
+    linhas.push('SUMMARY:'+escI((nomeTipoEv(e.tipo)?nomeTipoEv(e.tipo)+': ':'')+e.titulo), 'DESCRIPTION:'+escI([p?('Processo '+(p.numero||'')+' · '+nomeCli(p.cliente_id)):e.cliente_id?'Cliente: '+nomeCli(e.cliente_id):'', textoPuro(e.descricao)].filter(Boolean).join('\n')));
     if(e.local) linhas.push('LOCATION:'+escI(e.local));
     linhas.push('END:VEVENT'); });
   linhas.push('END:VCALENDAR');
@@ -209,7 +209,8 @@ window.formEvento = (id, pre={}) => {
   abrirModal(`<h3>${id?'Editar':'Novo'} compromisso${e.concluido?' <span class="pill ok" style="font-size:12px;vertical-align:middle">Concluído</span>':''}</h3>
   <div class="fgrid">
     <label class="f"><span>Tipo</span><select id="eTipo">${Object.entries(TIPOS_EV).concat(e.tipo&&!TIPOS_EV[e.tipo]?[[e.tipo,nomeTipoEv(e.tipo)]]:[]).map(([k,v])=>`<option value="${esc(k)}" ${e.tipo===k?'selected':''}>${esc(v)}</option>`).join('')}</select></label>
-    <label class="f"><span>Processo</span><select id="eProc"><option value="">— nenhum —</option>${procs.map(p=>`<option value="${p.id}" ${p.id===e.processo_id?'selected':''}>${esc(nomeCli(p.cliente_id))} · ${esc(p.numero||'sem nº')}${p.acao?' · '+esc(p.acao):''}</option>`).join('')}</select></label>
+    <label class="f"><span>Cliente (opcional)</span><input id="eCli" list="dlECli" autocomplete="off" placeholder="Digite para buscar" value="${esc(nomeCliPuro(e.cliente_id||byId(S.processos,e.processo_id)?.cliente_id))}"><datalist id="dlECli">${S.clientes.filter(c=>c.ativo!==false||c.id===e.cliente_id).map(c=>`<option value="${esc(c.nome)}">`).join('')}</datalist></label>
+    <label class="f s2"><span>Processo (opcional)</span><select id="eProc"></select></label>
     <label class="f s2 ${e.processo_id?'':'hidden'}" id="eNumW"><span>Nº do processo</span><button type="button" id="eNum" class="btn" title="Clique para copiar" style="width:100%;justify-content:space-between;display:flex;font-family:ui-monospace,Consolas,monospace;font-size:14px;background:#f4f7fc"><span id="eNumT"></span><span class="muted" id="eNumC" style="font-family:system-ui;font-size:12px">📋 copiar</span></button></label>
     <label class="f s2"><span>Título</span><input id="eTit" value="${esc(e.titulo)}" placeholder="Ex.: Apresentar contrarrazões"></label>
     <label class="f"><span>Data</span><input id="eData" type="date" value="${e.data}"></label>
@@ -221,6 +222,13 @@ window.formEvento = (id, pre={}) => {
   </div><div class="err" id="eErr"></div>
   <div id="eConfirma" class="hidden" style="background:#eaf6ee;border:1px solid #9fd3b2;border-radius:8px;padding:10px 12px;margin-bottom:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b class="grow">Você finalizou esta tarefa?</b><label style="display:flex;align-items:center;gap:6px;font-size:13px">Concluída em <input type="date" id="eConcData" value="${hoje()}" max="${hoje()}"></label><button class="btn sm" id="eConfNao">Não</button><button class="btn sm" id="eConfSim" style="background:#1e7d4f;color:#fff;border-color:#1e7d4f">✓ Sim, finalizei</button></div>
   <div class="modal-actions">${id&&pode('agenda','excluir')?'<button class="btn danger" id="eDel" style="margin-right:auto">Excluir</button>':''}${id?`<a class="btn" target="_blank" rel="noopener" href="${googleLink(e)}" ${id&&pode('agenda','excluir')?'':'style="margin-right:auto"'}>📅 Google Agenda</a>`:''}<button class="btn" onclick="fecharModal()">Cancelar</button>${id&&pode('agenda','editar')?`<button class="btn" id="eConc">${e.concluido?'↺ Reabrir':'✓ Concluir'}</button>`:''}<button class="btn pri" id="eOk">Salvar</button></div>`,{medio:true});
+  // cliente e processo: o processo é opcional; escolhido o cliente, a lista mostra só os processos dele
+  const cliDe=()=>{ const v=$('#eCli').value.trim(); return v ? S.clientes.find(c=>c.nome===v) || S.clientes.find(c=>c.nome.toLowerCase()===v.toLowerCase()) : null; };
+  const listaProc=sel=>{ const c=cliDe(), P=c?procs.filter(p=>p.cliente_id===c.id):procs;
+    $('#eProc').innerHTML=`<option value="">— nenhum${c&&!P.length?' (cliente sem processo)':''} —</option>`+P.map(p=>`<option value="${p.id}" ${p.id===sel?'selected':''}>${c?'':esc(nomeCli(p.cliente_id))+' · '}${esc(p.numero||'sem nº')}${p.acao?' · '+esc(p.acao):''}</option>`).join(''); };
+  listaProc(e.processo_id);
+  $('#eCli').addEventListener('input',()=>{ const c=cliDe(); if(c||!$('#eCli').value.trim()){ const pid=$('#eProc').value, p=byId(S.processos,pid); listaProc(p&&(!c||p.cliente_id===c.id)?pid:''); numProc(); } });
+  $('#eProc').addEventListener('change',()=>{ const p=byId(S.processos,$('#eProc').value); if(p&&!cliDe()){ $('#eCli').value=nomeCliPuro(p.cliente_id); listaProc(p.id); } });
   const numProc=()=>{ const p=byId(S.processos,$('#eProc').value); const n=p?.numero||''; $('#eNumW').classList.toggle('hidden',!n); $('#eNumT').textContent=n; $('#eNumC').textContent='📋 copiar'; };
   $('#eProc').addEventListener('change',numProc); numProc();
   $('#eNum').onclick=async()=>{ const n=$('#eNumT').textContent; try{ await navigator.clipboard.writeText(n); }catch(_){ const t=document.createElement('textarea'); t.value=n; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } $('#eNumC').textContent='✓ copiado'; toast('Número copiado: '+n); };
@@ -231,8 +239,9 @@ window.formEvento = (id, pre={}) => {
   if($('#eConc')) $('#eConc').onclick=()=>{ if(e.concluido) return concluirJa(); $('#eConfirma').classList.remove('hidden'); $('#eConfSim').focus(); };
   if($('#eConfSim')){ $('#eConfSim').onclick=concluirJa; $('#eConfNao').onclick=()=>$('#eConfirma').classList.add('hidden'); }
   $('#eOk').onclick = async () => {
-    const pid=$('#eProc').value||null, pr=byId(S.processos,pid);
-    const row={lembretes:[...document.querySelectorAll('.eLemb:checked')].map(i=>Number(i.value)),tipo:$('#eTipo').value,titulo:$('#eTit').value.trim(),data:$('#eData').value,hora:$('#eHora').value||null,local:$('#eLoc').value.trim()||null,descricao:$('#eDesc').value.trim()||null,processo_id:pid,cliente_id:pr?.cliente_id||e.cliente_id||null};
+    const pid=$('#eProc').value||null, pr=byId(S.processos,pid), cli=cliDe();
+    if($('#eCli').value.trim() && !cli){ $('#eErr').textContent='Cliente não encontrado: escolha um nome da lista ou deixe em branco.'; return; }
+    const row={lembretes:[...document.querySelectorAll('.eLemb:checked')].map(i=>Number(i.value)),tipo:$('#eTipo').value,titulo:$('#eTit').value.trim(),data:$('#eData').value,hora:$('#eHora').value||null,local:$('#eLoc').value.trim()||null,descricao:$('#eDesc').value.trim()||null,processo_id:pid,cliente_id:pr?.cliente_id||cli?.id||null};
     if(!row.titulo){ $('#eErr').textContent='Informe o título.'; return; }
     if(!dataValida(row.data)){ $('#eErr').textContent='Data inválida.'; return; }
     if(id){ await q(sb.from('eventos').update(row).eq('id',id)); Object.assign(e,row); }
