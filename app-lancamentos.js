@@ -214,6 +214,7 @@ window.formLanc = (id, pre={}) => {
       const pagas=g.filter(x=>x.parcela>nNovo && x.pago);
       if(pagas.length){ $('#lErr2').textContent=`As parcelas ${pagas.map(x=>x.parcela).join(', ')} já foram pagas e não podem ser removidas.`; return; }
     }
+    const fotoD=fotoLanc();
     if(ed){
       if(ed.obs&&ed.obs.startsWith('fatura:')) base.obs=ed.obs;
       if($('#lPrev')) base.previsto=$('#lPrev').checked;
@@ -271,15 +272,16 @@ window.formLanc = (id, pre={}) => {
       const ins=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=ins.concat(S.lanc);
       for(const d of ins) await sincReembolso(d);
     }
-    fecharModal(); toast(base.reembolsavel&&tipo==='despesa'&&isEsc?'Lançamento salvo. Reembolso lançado como receita a receber do cliente.':'Lançamento salvo.'); render();
+    fecharModal(); render(); ofereceDesfazer(base.reembolsavel&&tipo==='despesa'&&isEsc?'Lançamento salvo. Reembolso lançado como receita a receber do cliente.':'Lançamento salvo.', fotoD);
   };
   if(ed) $('#lDel').onclick = () => {
     if(ed.grupo_id){
       abrirModal(`<h3>Excluir lançamento</h3><p>Este lançamento faz parte de ${ed.recorrente?'um lançamento fixo mensal sem prazo. Para parar de repetir, prefira "Encerrar fixo"':`uma série (${ed.parcela}/${ed.total_parcelas})`}.</p>
       <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn danger" id="d1">Só este</button><button class="btn danger" id="d2">Este e os seguintes</button></div>`);
       $('#d1').onclick=()=>excluir([ed.id]);
-      $('#d2').onclick=async()=>{ if(ed.recorrente){ await q(sb.from('lancamentos').update({recorrente:false}).eq('grupo_id',ed.grupo_id)); S.lanc.filter(x=>x.grupo_id===ed.grupo_id).forEach(x=>x.recorrente=false); } excluir(S.lanc.filter(x=>x.grupo_id===ed.grupo_id&&(x.id===ed.id||(x.parcela>ed.parcela&&!x.pago))).map(x=>x.id)); };
-    } else confirmar('Excluir este lançamento?',()=>excluir([ed.id]));
+      $('#d2').onclick=async()=>{ const fotoX=fotoLanc(); if(ed.recorrente){ await q(sb.from('lancamentos').update({recorrente:false}).eq('grupo_id',ed.grupo_id)); S.lanc.filter(x=>x.grupo_id===ed.grupo_id).forEach(x=>x.recorrente=false); } excluir(S.lanc.filter(x=>x.grupo_id===ed.grupo_id&&(x.id===ed.id||(x.parcela>ed.parcela&&!x.pago))).map(x=>x.id), fotoX); };
+    } else { const sd=saldoAberto(ed);
+      confirmar(sd?`Excluir este ${ed.tipo==='receita'?'recebimento':'pagamento'} de ${brl(ed.valor)}? O valor volta para o saldo em aberto "${sd.descricao}" (${brl(sd.valor)} → ${brl(Number(sd.valor)+Number(ed.valor))}).`:'Excluir este lançamento?',()=>excluir([ed.id])); }
   };
 };
 /* altera a quantidade de parcelas de um lançamento (ou transforma um avulso em parcelado) */
@@ -338,7 +340,33 @@ async function sincReembolso(d){
   if(ex){ if(ex.pago) return; const {reembolso_de,...u}=row; await q(sb.from('lancamentos').update(u).eq('id',ex.id)); Object.assign(ex,u); }
   else { const ins=await q(sb.from('lancamentos').insert({...row,pago:false}).select()); S.lanc=ins.concat(S.lanc); }
 }
-async function excluir(ids){
+/* ---------- Desfazer: foto dos lançamentos antes da ação; "Desfazer" volta tudo ao que era ---------- */
+const semExtras = o => Object.fromEntries(Object.entries(o).filter(([k])=>!k.startsWith('_')));
+function fotoLanc(){ return new Map(S.lanc.map(x=>[x.id, JSON.stringify(semExtras(x))])); }
+async function desfazerFoto(foto){
+  const criados=S.lanc.filter(x=>!foto.has(x.id)).map(x=>x.id);
+  const mudados=S.lanc.filter(x=>foto.has(x.id) && foto.get(x.id)!==JSON.stringify(semExtras(x)));
+  const apagados=[...foto.keys()].filter(id=>!S.lanc.some(x=>x.id===id)).map(id=>JSON.parse(foto.get(id)));
+  if(criados.length){ await q(sb.from('lancamentos').delete().in('id',criados)); S.lanc=S.lanc.filter(x=>!criados.includes(x.id)); }
+  // os principais voltam antes dos ligados a eles (reembolso, devolução)
+  apagados.sort((a,b)=>(!!(a.reembolso_de||a.devolucao_de))-(!!(b.reembolso_de||b.devolucao_de)));
+  for(const a of apagados){ const ins=await q(sb.from('lancamentos').insert(a).select()); S.lanc=ins.concat(S.lanc); }
+  for(const x of mudados){ const {id,created_at,user_id,...antes}=JSON.parse(foto.get(x.id)); await q(sb.from('lancamentos').update(antes).eq('id',id)); Object.keys(x).forEach(k=>{ if(!k.startsWith('_')) delete x[k]; }); Object.assign(x,{id,created_at,user_id,...antes}); }
+}
+// aviso com o botão "Desfazer" (10 segundos)
+function ofereceDesfazer(msg, foto){
+  if(!foto){ toast(msg); return; }
+  toastDesfazer(msg, async()=>{ try{ await desfazerFoto(foto); render(); toast('Desfeito.'); }catch(e){ toast('Não foi possível desfazer tudo: '+(e.message||e)); render(); } });
+}
+/* baixa parcial: a parte que ficou em aberto ("… (saldo)") deste pagamento/recebimento */
+const descBase = s => String(s||'').replace(/ \(saldo\)$/,'');
+function saldoAberto(l){
+  if(!l || !l.pago) return null;
+  const alvo=descBase(l.descricao)+' (saldo)';
+  return S.lanc.find(x=>x.id!==l.id && !x.pago && x.descricao===alvo && x.tipo===l.tipo && x.escopo===l.escopo && (x.cliente_id||null)===(l.cliente_id||null)
+    && (x.grupo_id||null)===(l.grupo_id||null) && (x.parcela||null)===(l.parcela||null) && (x.vencimento||x.data)===(l.vencimento||l.data)) || null;
+}
+async function excluir(ids, fotoX){
   const bols=S.lanc.filter(l=>ids.includes(l.id) && bolAtivo(l) && !l.pago);
   if(bols.length && !excluir._ok){
     return confirmar(`${bols.length} parcela(s) têm boleto emitido na Efí. O boleto será cancelado antes de excluir, para o cliente não pagar um boleto sem lançamento. Continuar?`, async()=>{
@@ -346,7 +374,15 @@ async function excluir(ids){
       excluir._ok=true; try{ await excluir(ids); } finally { excluir._ok=false; } }, 'Cancelar boleto e excluir'); }
   // receitas de reembolso ainda em aberto das custas excluídas saem junto
   // a devolução de uma despesa de outra pessoa sai junto com a despesa
-  const dep=S.lanc.filter(x=>(x.reembolso_de && ids.includes(x.reembolso_de) && !x.pago) || (x.devolucao_de && ids.includes(x.devolucao_de))).map(x=>x.id); ids=ids.concat(dep); await q(sb.from('lancamentos').delete().in('id',ids)); S.lanc=S.lanc.filter(l=>!ids.includes(l.id)); fecharModal(); toast('Excluído.'); render(); }
+  const foto = bols.length ? null : (fotoX || fotoLanc()); // boleto cancelado no banco não volta: aí não há desfazer
+  // pagamento parcial excluído: o valor volta para o saldo que ficou em aberto
+  let volta=0;
+  for(const id of ids){ const l=byId(S.lanc,id), sd=saldoAberto(l); if(!sd || ids.includes(sd.id)) continue;
+    const resta=S.lanc.some(x=>x.id!==l.id && x.id!==sd.id && !ids.includes(x.id) && descBase(x.descricao)===descBase(sd.descricao) && x.tipo===sd.tipo && (x.cliente_id||null)===(sd.cliente_id||null) && (x.grupo_id||null)===(sd.grupo_id||null) && (x.parcela||null)===(sd.parcela||null) && (x.vencimento||x.data)===(sd.vencimento||sd.data));
+    const u={valor:Math.round((Number(sd.valor)+Number(l.valor))*100)/100, ...(resta?{}:{descricao:descBase(sd.descricao)})};
+    await q(sb.from('lancamentos').update(u).eq('id',sd.id)); Object.assign(sd,u); volta+=Number(l.valor); }
+  const dep=S.lanc.filter(x=>(x.reembolso_de && ids.includes(x.reembolso_de) && !x.pago) || (x.devolucao_de && ids.includes(x.devolucao_de))).map(x=>x.id); ids=ids.concat(dep); await q(sb.from('lancamentos').delete().in('id',ids)); S.lanc=S.lanc.filter(l=>!ids.includes(l.id)); fecharModal(); render();
+  ofereceDesfazer('Excluído.'+(volta?' '+brl(volta)+' voltou para o saldo em aberto.':''), foto); }
 
 window.baixar = id => {
   const l=byId(S.lanc,id); irParaAreaDo(l);
@@ -408,6 +444,7 @@ window.baixar = id => {
     if(!dataValida(d)){ toast('Data inválida.'); return; }
     const nfSistema=document.querySelector('input[name=bxNf]:checked')?.value==='sistema';
     const nf=nfResp(); if(nf===null){ toast(document.querySelector('input[name=bxNf]:checked')?'Informe o número da nota fiscal.':'Responda se a nota fiscal foi emitida.'); return; }
+    const fotoB = nfSistema ? null : fotoLanc(); // com emissão de nota pelo sistema não há desfazer (a nota sai na Receita)
     if(ant()){
       if(v>totSerie+0.004){ toast('O líquido não pode ser maior que o total das parcelas.'); return; }
       const antec=!!(l.antecipacao||serie.length>1), ids=serie.map(x=>x.id), updA={pago:true,data_pagamento:d,conta_id:c,antecipacao:antec,...fpU};
@@ -420,7 +457,7 @@ window.baixar = id => {
         const desp={escopo:l.escopo,tipo:'despesa',descricao:'Taxa bancária'+(nomeC?' '+nomeC:'')+(antec?' · antecipação do cartão · ':' · taxa do cartão · ')+ref,valor:taxa,data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:c,categoria_id:cat?.id||null,cliente_id:l.cliente_id||null,processo_id:l.processo_id||null,contrato_id:l.contrato_id||null};
         const ins=await q(sb.from('lancamentos').insert(desp).select()); S.lanc=ins.concat(S.lanc);
       }
-      fecharModal(); toast(`${ids.length>1?ids.length+' parcelas baixadas':'Baixa registrada'}${taxa>0.004?' · taxa de '+brl(taxa)+' lançada':''}.`); render();
+      fecharModal(); render(); ofereceDesfazer(`${ids.length>1?ids.length+' parcelas baixadas':'Baixa registrada'}${taxa>0.004?' · taxa de '+brl(taxa)+' lançada':''}.`, fotoB);
       if(nfSistema) setTimeout(()=>emitirNfse(id),300);
       return;
     }
@@ -432,7 +469,7 @@ window.baixar = id => {
       const nomeC=byId(S.contas,c)?.nome||'';
       const desp={escopo:l.escopo,tipo:'despesa',descricao:'Taxa bancária'+(nomeC?' '+nomeC:'')+' · taxa do cartão · '+l.descricao,valor:taxa,data:d,vencimento:d,pago:true,data_pagamento:d,conta_id:c,categoria_id:cat?.id||null,cliente_id:l.cliente_id||null,processo_id:l.processo_id||null,contrato_id:l.contrato_id||null};
       const ins=await q(sb.from('lancamentos').insert(desp).select()); S.lanc=ins.concat(S.lanc);
-      fecharModal(); toast('Baixa registrada · taxa do cartão de '+brl(taxa)+' lançada.'); render();
+      fecharModal(); render(); ofereceDesfazer('Baixa registrada · taxa do cartão de '+brl(taxa)+' lançada.', fotoB);
       if(nfSistema) setTimeout(()=>emitirNfse(id),300);
       return;
     }
@@ -445,7 +482,7 @@ window.baixar = id => {
     if(parcial && resto>0.004){ const {id:_,created_at,user_id,...rest}=l; const novo={...rest,valor:resto,valor_original:null,pago:false,data_pagamento:null,...Object.fromEntries(Object.keys(rest).filter(k=>/^(efi_|boleto_|nf_)/.test(k)).map(k=>[k,null])),nf_emitida:false,reembolso_de:null,descricao:l.descricao.replace(/ \(saldo\)$/,'')+' (saldo)'}; const ins=await q(sb.from('lancamentos').insert(novo).select()); S.lanc=ins.concat(S.lanc); }
     await q(sb.from('lancamentos').update(upd).eq('id',id)); Object.assign(l,upd);
     if(l.reembolso_de && !parcial){ const dsp=byId(S.lanc,l.reembolso_de); await q(sb.from('lancamentos').update({reembolsado:true}).eq('id',l.reembolso_de)); if(dsp) dsp.reembolsado=true; }
-    fecharModal(); toast('Baixa registrada.'); render();
+    fecharModal(); render(); ofereceDesfazer(parcial&&resto>0.004?`Baixa registrada · ${brl(resto)} continua em aberto.`:'Baixa registrada.', fotoB);
     if(nfSistema) setTimeout(()=>emitirNfse(id),300);
   };
 };

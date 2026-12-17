@@ -55,7 +55,7 @@ const uuid = () => crypto.randomUUID();
 function toast(msg){ const t=$('#toast'); t.textContent=msg; t.style.pointerEvents=''; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2600); }
 // aviso com botão "Desfazer" (fica 8 segundos na tela)
 function toastDesfazer(msg, fn){ const t=$('#toast'); t.innerHTML=`${esc(msg)} <button type="button" style="margin-left:10px;background:none;border:1px solid #fff8;color:#fff;border-radius:6px;padding:3px 10px;cursor:pointer;font:inherit;font-weight:700">Desfazer</button>`;
-  t.style.pointerEvents='auto'; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>{ t.classList.remove('show'); t.style.pointerEvents=''; },8000);
+  t.style.pointerEvents='auto'; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>{ t.classList.remove('show'); t.style.pointerEvents=''; },10000);
   t.querySelector('button').onclick=async()=>{ clearTimeout(t._h); t.classList.remove('show'); t.style.pointerEvents=''; await fn(); }; }
 function lsGet(k,d){ try{ return localStorage.getItem(k) ?? d; }catch(e){ return d; } }
 function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
