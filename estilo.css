@@ -171,7 +171,34 @@ details.ms[open] summary{border-color:var(--accent)}
 #menuBg{display:none}
 /* recolher a barra lateral no computador */
 #btnMenu{display:inline-flex;align-items:center;justify-content:center;font-size:18px;padding:4px 10px;min-height:36px}
-@media (min-width:701px){ body.side-off #app{grid-template-columns:1fr} body.side-off aside{display:none} }
+/* ícones do menu */
+aside .ico{width:18px;height:18px;flex:none;opacity:.9}
+aside nav a{display:flex;align-items:center;gap:10px}
+aside nav a .lbl{flex:1;min-width:0}
+.area-switch button,.escopo-switch button{display:flex;align-items:center;justify-content:center;gap:6px}
+.area-switch .ico,.escopo-switch .ico{width:15px;height:15px}
+aside .foot a{display:inline-flex;align-items:center;gap:4px}
+aside .foot .ico{width:13px;height:13px}
+aside .foot a .lbl{text-decoration:underline}
+aside .foot a{text-decoration:none}
+/* recolhida (computador): faixa estreita só com os ícones; o nome aparece ao passar o mouse */
+@media (min-width:701px){
+  #app{transition:grid-template-columns .15s ease}
+  body.side-off #app{grid-template-columns:64px 1fr}
+  body.side-off aside{padding:16px 8px;overflow-x:hidden}
+  body.side-off aside .lbl, body.side-off .brand > div, body.side-off #userEmail, body.side-off .foot .sep-dot{display:none}
+  body.side-off .brand{justify-content:center;padding:4px 0 14px}
+  body.side-off .area-switch, body.side-off .escopo-switch{grid-template-columns:1fr;margin:0 0 10px}
+  body.side-off .area-switch button, body.side-off .escopo-switch button{padding:9px 0}
+  body.side-off .area-switch .ico, body.side-off .escopo-switch .ico{width:18px;height:18px}
+  body.side-off aside nav a{justify-content:center;padding:10px 0;position:relative}
+  body.side-off aside nav a .ico{width:20px;height:20px}
+  body.side-off aside .sep{font-size:0;padding:0;margin:10px 10px;border-top:1px solid rgba(255,255,255,.14)}
+  body.side-off aside .nb{position:absolute;top:5px;right:9px;line-height:0}
+  body.side-off aside .nb > span{font-size:0!important;min-width:9px!important;height:9px;padding:0!important;margin:0!important}
+  body.side-off aside .foot{padding:10px 0;display:flex;flex-direction:column;align-items:center;gap:12px}
+  body.side-off aside .foot .ico{width:18px;height:18px}
+}
 /* ===== CELULAR (até 700px). Nada aqui afeta telas maiores ===== */
 @media (max-width:700px){
   body{font-size:15px}

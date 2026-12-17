@@ -20,7 +20,7 @@
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx-preview@0.3.3/dist/docx-preview.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.39.0/lib/msal-browser.min.js"></script>
-<link rel="stylesheet" href="estilo.css?v=89">
+<link rel="stylesheet" href="estilo.css?v=90">
 </head>
 <body class="esc-pessoal">
 
@@ -66,11 +66,11 @@
       <button data-esc="escritorio">Escritório</button>
     </div>
     <nav id="nav"></nav>
-    <div class="foot"><div id="userEmail"></div><a id="minhaSenha">Alterar senha</a> · <a id="duasEtapas">Duas etapas</a> · <a id="logout">Sair</a></div>
+    <div class="foot"><div id="userEmail"></div><a id="minhaSenha">Alterar senha</a><span class="sep-dot"> · </span><a id="duasEtapas">Duas etapas</a><span class="sep-dot"> · </span><a id="logout">Sair</a></div>
   </aside>
   <main>
     <div class="topbar">
-      <button class="btn" id="btnMenu" type="button" aria-label="Menu" title="Mostrar ou recolher o menu">☰</button>
+      <button class="btn" id="btnMenu" type="button" aria-label="Menu" title="Expandir ou recolher o menu">☰</button>
       <h2 id="title"></h2>
       <span class="tag-escopo" id="tagEsc"></span>
       <button class="btn" id="btnDisc" type="button" aria-label="Modo discreto" style="padding:4px 9px">👁</button>
@@ -88,7 +88,7 @@
 
 <script src="prazos.js?v=71"></script>
 <script src="validacao.js?v=81"></script>
-<script src="app-base.js?v=122"></script>
+<script src="app-base.js?v=123"></script>
 <script src="app-painel.js?v=99"></script>
 <script src="app-relatorios.js?v=111"></script>
 <script src="app-lancamentos.js?v=110"></script>
