@@ -7,7 +7,10 @@ const oabsMonitoradas = () => lerPref('oabs_djen') || [{num:'161542', uf:'MG'}];
 const nomesMonitorados = () => lerPref('nomes_djen') || ['MARCOS VINICIUS BARBOSA LIMA'];
 const oabsOutros = () => lerPref('oabs_djen_outros') || [], nomesOutros = () => lerPref('nomes_djen_outros') || [];
 const criminalPub = x => { const p=byId(S.processos,x.processo_id); return ehCriminal([p?.acao,p?.vara,x.classe,x.orgao].join(' ')); };
-const prazoPub = x => x.prazo_dias ? calcPrazo(x.data_disp, x.prazo_dias, !!x.prazo_corridos, !!x.prazo_urgente) : null;
+// Vencimento digitado à mão (prazo_manual): vale a data guardada, e o evento fica na data em que está na agenda.
+const prazoPub = x => {
+  if(x.prazo_manual && x.data_fim){ const ev=byId(S.eventos,x.evento_id); return {publicacao:null, inicio:null, fim:x.data_fim, evento:ev?.data||antUtil(x.data_fim), manual:true}; }
+  return x.prazo_dias ? calcPrazo(x.data_disp, x.prazo_dias, !!x.prazo_corridos, !!x.prazo_urgente) : null; };
 const rotContagem = x => x.prazo_corridos ? 'dias corridos' : 'dias úteis';
 const digNum = v => (v||'').split('|')[0].replace(/\D/g,'');
 const procPorNumero = num => { const d=(num||'').replace(/\D/g,''); return d ? (S.processos.find(p=>digNum(p.numero)===d) || S.processos.find(p=>(p.numeros_vinculados||[]).some(v=>digNum(v)===d))) : null; };
@@ -40,12 +43,13 @@ window.abrirSistemaPub = (id, s) => { const x=byId(S.publicacoes,id); s=s||sisPu
   window.open(LINK_SISTEMA[s], 'tribunal_'+s);
   toast(x.numero ? `Número ${x.numero} copiado: cole na consulta do ${s}.` : 'Abrindo o '+s+'.'); };
 const btSisPub = (x, cls='btn sm') => sisPubs(x).map(s=>`<button type="button" class="${cls}" onclick="abrirSistemaPub('${x.id}','${s}')" title="Copia o número do processo e abre o ${s}">↗ Acessar ${s}</button>`).join(' ');
-async function criarEventoPub(pub, nota){
+async function criarEventoPub(pub, nota, datas){
   const p=byId(S.processos,pub.processo_id), cli=p?nomeCliPuro(p.cliente_id):'';
   const ini=(pub.tipo_documento||pub.tipo_comunicacao||'Intimação');
   const titulo = 'PRAZO · '+(cli||pub.numero||'')+' · '+ini;
-  const {fim, evento} = prazoPub(pub);
-  const desc = `Cliente: ${cli||'processo não cadastrado'}\nProcesso: ${pub.numero||''} (${pub.tribunal||''} · ${pub.orgao||''})\nDisponibilizado no DJEN em ${isoBr(pub.data_disp)}. Prazo de ${pub.prazo_dias} ${rotContagem(pub)}${pub.prazo_corridos&&pub.prazo_urgente?' (réu preso/urgente: corre no recesso)':''}, vencendo em ${isoBr(fim)}.\nEvento lançado 1 dia útil antes do vencimento.`;
+  const {fim, evento} = datas || prazoPub(pub);
+  const qual = pub.prazo_manual ? `Vencimento informado manualmente: ${isoBr(fim)}`+(pub.prazo_dias?` (prazo de ${pub.prazo_dias} ${rotContagem(pub)})`:'')+'.' : `Prazo de ${pub.prazo_dias} ${rotContagem(pub)}${pub.prazo_corridos&&pub.prazo_urgente?' (réu preso/urgente: corre no recesso)':''}, vencendo em ${isoBr(fim)}.`;
+  const desc = `Cliente: ${cli||'processo não cadastrado'}\nProcesso: ${pub.numero||''} (${pub.tribunal||''} · ${pub.orgao||''})\nDisponibilizado no DJEN em ${isoBr(pub.data_disp)}. ${qual}\nEvento na agenda em ${isoBr(evento)}.`;
   const row={tipo:'prazo',titulo:titulo.slice(0,200),data:evento,descricao:juntarNotaPub(nota ?? notaDaDescPub(byId(S.eventos,pub.evento_id)?.descricao),desc),processo_id:pub.processo_id||null,cliente_id:p?.cliente_id||null};
   if(pub.evento_id && byId(S.eventos,pub.evento_id)){ await q(sb.from('eventos').update(row).eq('id',pub.evento_id)); Object.assign(byId(S.eventos,pub.evento_id),row); return {id:pub.evento_id, fim}; }
   const d=await q(sb.from('eventos').insert(row).select()); S.eventos.push(d[0]); return {id:d[0].id, fim};
@@ -56,7 +60,7 @@ let RPZ=0;
 function prazosDesatualizados(){
   const h=hoje(), r=[];
   for(const x of S.publicacoes||[]){
-    if(x.status!=='tratada' || !x.prazo_dias || !x.evento_id) continue;
+    if(x.status!=='tratada' || !x.prazo_dias || !x.evento_id || x.prazo_manual) continue;
     const ev=byId(S.eventos,x.evento_id); if(!ev || ev.concluido) continue;
     const c=prazoPub(x); if(!c) continue;
     if(c.fim===x.data_fim && c.evento===ev.data) continue;
@@ -180,7 +184,7 @@ function cardPub(x){
     <div class="grow"><div><b>${isoBr(x.data_disp)}</b> · ${esc(x.tribunal||'')} · ${esc(x.tipo_documento||x.tipo_comunicacao||'')} ${x.status!=='nova'?`<span class="pill neu">${x.status==='tratada'?'tratada':'ignorada'}</span>`:''}</div>
       <div style="margin-top:3px"><b class="num-copiar" onclick="copiar(${jsArg(x.numero||'')})" title="Copiar">${esc(x.numero||'')} <span class="muted" style="font-size:11px">⧉</span></b> ${p?`· <a style="cursor:pointer;text-decoration:underline" onclick="abrirProcesso('${p.id}')">${esc(nomeCli(p.cliente_id))}</a>`:`<span class="pill late">processo não cadastrado</span>`}</div>
       <div class="muted" style="font-size:12.5px">${esc(x.classe||'')} · ${esc(x.orgao||'')}${pols?' · '+esc(pols):''}</div></div>
-    <div style="text-align:right;min-width:190px">${x.prazo_dias?`<div style="font-weight:600">${x.prazo_dias} ${rotContagem(x)}${ev?'':' <span class="muted" style="font-weight:400">(a confirmar)</span>'}</div>
+    <div style="text-align:right;min-width:190px">${x.prazo_dias||x.prazo_manual?`<div style="font-weight:600">${x.prazo_manual?'Vencimento manual'+(x.prazo_dias?` · ${x.prazo_dias} ${rotContagem(x)}`:''):x.prazo_dias+' '+rotContagem(x)}${ev?'':' <span class="muted" style="font-weight:400">(a confirmar)</span>'}</div>
       <div class="muted" style="font-size:12.5px">vence ${isoBr(prazoPub(x).fim)}${ev?` · agenda ${isoBr(ev.data)}`:' · fora da agenda'}</div>`:`<div class="neg" style="font-weight:600">Prazo não identificado</div><div class="muted" style="font-size:12.5px">${ev?'agenda '+isoBr(ev.data):'informe ao tratar'}</div>`}</div></div>
   <details style="margin-top:8px"><summary style="cursor:pointer;color:var(--accent)">Ver texto da publicação</summary><div style="white-space:pre-wrap;font-size:13px;margin-top:6px;max-height:340px;overflow:auto;background:#fafbfc;padding:10px;border-radius:8px">${esc(txtPub(x))}</div></details>
   <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
@@ -250,23 +254,42 @@ window.tratarPub = id => {
   <label class="chk" id="tpUrgW"><input type="checkbox" id="tpUrg" ${x.prazo_urgente?'checked':''}> Réu preso / urgente (corre também no recesso de 20/12 a 20/01)</label>
   <label class="chk"><input type="checkbox" id="tpSem"> Sem prazo (só ciência): trata sem lançar na agenda${ev?' e apaga o evento já lançado':''}</label>
   ${p&&pode('processos','editar')?(andDaPub(x)?`<p class="muted" style="font-size:12.5px;margin:4px 0">✓ Esta publicação já está nos andamentos do processo. A anotação, se houver, é acrescentada a ele.</p><input type="checkbox" id="tpAnd" checked hidden>`:`<label class="chk"><input type="checkbox" id="tpAnd" ${x.status==='tratada'?'':'checked'}> Registrar também como andamento do processo</label>`):''}
-  <div class="card" id="tpPrev" style="margin:10px 0;font-size:13.5px;background:#f4f7fc"></div>
+  <div class="card" id="tpPrev" style="margin:10px 0 6px;font-size:13.5px;background:#f4f7fc"></div>
+  <div class="fgrid" id="tpDatas"><label class="f"><span>Vencimento</span><input type="date" id="tpFim"></label>
+  <label class="f"><span>Evento na agenda</span><input type="date" id="tpEv"></label></div>
+  <div class="muted" id="tpManInfo" style="font-size:12.5px;margin:-4px 0 8px"></div>
   <label class="f"><span>Anotação (vai para o evento da agenda e para o andamento)</span><textarea id="tpNota" rows="3" data-rico placeholder="Ex.: pedir documentos ao cliente antes do prazo">${esc(notaDaDescPub(ev?.descricao))}</textarea></label>
   <div class="err" id="tpErr"></div>
   <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="tpOk">Salvar e marcar tratada</button></div>`,{medio:true});
   const prev = () => {
     const sem=$('#tpSem').checked, n=Number($('#tpDias').value), cr=$('#tpModo').value==='corridos';
     $('#tpUrgW').style.display = cr ? '' : 'none'; ['#tpDias','#tpModo','#tpUrg'].forEach(s=>$(s).disabled=sem);
+    $('#tpDatas').style.display = $('#tpManInfo').style.display = sem ? 'none' : '';
     if(sem){ $('#tpPrev').innerHTML='Nenhum evento será lançado na agenda.'; return; }
-    if(!(n>0)){ $('#tpPrev').innerHTML='<span class="neg">Informe o prazo em dias.</span>'; return; }
-    const c=calcPrazo(x.data_disp, n, cr, cr&&$('#tpUrg').checked);
-    $('#tpPrev').innerHTML=`Publicação: <b>${isoBr(c.publicacao)}</b> · início da contagem: <b>${isoBr(c.inicio)}</b><br>Vencimento: <b>${isoBr(c.fim)}</b> · evento na agenda: <b>${isoBr(c.evento)}</b> (1 dia útil antes)`;
+    const c = n>0 ? calcPrazo(x.data_disp, n, cr, cr&&$('#tpUrg').checked) : null; CALC=c;
+    if(!manFim && c) $('#tpFim').value=c.fim;
+    if(!manEv){ const f=$('#tpFim').value; $('#tpEv').value = !manFim && c ? c.evento : (f ? antUtil(f) : ''); }
+    $('#tpPrev').innerHTML = c ? `Publicação: <b>${isoBr(c.publicacao)}</b> · início da contagem: <b>${isoBr(c.inicio)}</b><br>Vencimento calculado: <b>${isoBr(c.fim)}</b> · evento: <b>${isoBr(c.evento)}</b> (1 dia útil antes)`
+      : '<span class="neg">Informe o prazo em dias</span> ou digite o vencimento abaixo.';
+    const difer = (manFim||manEv) && (!c || $('#tpFim').value!==c.fim || $('#tpEv').value!==c.evento);
+    $('#tpManInfo').innerHTML = difer ? `✎ Datas alteradas por você${c?' · <a href="#" id="tpReset">usar as calculadas</a>':''}` : 'Pode alterar as datas, se quiser outro vencimento.';
+    if($('#tpReset')) $('#tpReset').onclick=ev=>{ ev.preventDefault(); manFim=manEv=false; prev(); };
   };
-  ['#tpDias','#tpModo','#tpUrg','#tpSem'].forEach(s=>{ $(s).oninput=prev; $(s).onchange=prev; }); prev();
+  let manFim=!!(x.prazo_manual&&x.data_fim), manEv=!!(x.prazo_manual&&ev), CALC=null;
+  if(manFim) $('#tpFim').value=x.data_fim; if(manEv) $('#tpEv').value=ev.data;
+  if(!manFim && ev && x.data_fim && prazoPub(x) && ev.data!==prazoPub(x).evento){ manEv=true; $('#tpEv').value=ev.data; }
+  ['#tpDias','#tpModo','#tpUrg','#tpSem'].forEach(s=>{ $(s).oninput=prev; $(s).onchange=prev; });
+  $('#tpFim').oninput=$('#tpFim').onchange=()=>{ manFim=true; prev(); };
+  $('#tpEv').oninput=$('#tpEv').onchange=()=>{ manEv=true; prev(); }; prev();
   if($('#tpNum')) $('#tpNum').onclick=async()=>{ const n=x.numero; try{ await navigator.clipboard.writeText(n); }catch(_){ const t=document.createElement('textarea'); t.value=n; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } $('#tpNumC').textContent='✓ copiado'; toast('Número copiado: '+n); };
   $('#tpOk').onclick = async () => {
     const sem=$('#tpSem').checked, n=Number($('#tpDias').value), cr=$('#tpModo').value==='corridos', urg=cr&&$('#tpUrg').checked;
-    if(!sem && !(n>0)){ $('#tpErr').textContent='Informe o prazo em dias ou marque "Sem prazo".'; return; }
+    const fim=$('#tpFim').value, evd=$('#tpEv').value;
+    if(!sem && !(n>0) && !fim){ $('#tpErr').textContent='Informe o prazo em dias, digite o vencimento ou marque "Sem prazo".'; return; }
+    if(!sem && (!fim || !evd)){ $('#tpErr').textContent='Preencha o vencimento e a data do evento na agenda.'; return; }
+    if(!sem && fim < x.data_disp){ $('#tpErr').textContent='O vencimento não pode ser antes da disponibilização ('+isoBr(x.data_disp)+').'; return; }
+    if(!sem && evd > fim){ $('#tpErr').textContent='O evento na agenda deve ser no vencimento ou antes dele.'; return; }
+    const man = !sem && (!CALC || fim!==CALC.fim || evd!==CALC.evento);
     const nota=$('#tpNota').value.trim();
     if(nota && sem && !$('#tpAnd')?.checked){ $('#tpErr').textContent=$('#tpAnd')?'Sem prazo não há evento na agenda: marque "Registrar também como andamento" para guardar a anotação.':'Sem prazo e sem processo cadastrado, a anotação não tem onde ser guardada.'; return; }
     $('#tpOk').disabled=true;
@@ -276,11 +299,14 @@ window.tratarPub = id => {
         await q(sb.from('publicacoes').update({status:'tratada',evento_id:null}).eq('id',id)); Object.assign(x,{status:'tratada',evento_id:null});
         toast('Publicação tratada, sem prazo na agenda.');
       } else {
-        Object.assign(x,{prazo_dias:n, prazo_presumido:false, prazo_corridos:cr, prazo_urgente:urg});
-        const e=await criarEventoPub(x, nota);
-        await q(sb.from('publicacoes').update({prazo_dias:n,prazo_presumido:false,prazo_corridos:cr,prazo_urgente:urg,evento_id:e.id,data_fim:e.fim,status:'tratada'}).eq('id',id));
+        const upd={prazo_dias:n>0?n:null, prazo_presumido:false, prazo_corridos:cr, prazo_urgente:urg, prazo_manual:man};
+        if(!man && !x.prazo_manual) delete upd.prazo_manual; // sem a migração 57 o fluxo normal continua funcionando
+        await q(sb.from('publicacoes').update(upd).eq('id',id));
+        Object.assign(x,upd,{prazo_manual:man});
+        const e=await criarEventoPub(x, nota, {fim, evento:evd});
+        await q(sb.from('publicacoes').update({evento_id:e.id,data_fim:e.fim,status:'tratada'}).eq('id',id));
         Object.assign(x,{evento_id:e.id,data_fim:e.fim,status:'tratada'});
-        toast(`Prazo de ${n} ${cr?'dias corridos':'dias úteis'}: vence ${isoBr(e.fim)}. Evento lançado em ${isoBr(byId(S.eventos,e.id)?.data)}.`);
+        toast(`${man?'Vencimento informado':`Prazo de ${n} ${cr?'dias corridos':'dias úteis'}`}: vence ${isoBr(e.fim)}. Evento lançado em ${isoBr(byId(S.eventos,e.id)?.data)}.`);
       }
       if($('#tpAnd')?.checked) await andamentoDaPub(id, nota, true);
       modalSujo=false; fecharModal(); render();
