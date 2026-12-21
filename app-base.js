@@ -601,6 +601,10 @@ const nomeFav = id => byId(S.favorecidos,id)?.nome || '';
 const favsE = () => S.favorecidos.filter(f=>f.escopo===S.escopo).sort((a,b)=>a.nome.localeCompare(b.nome));
 const dataValida = d => !!d && d >= '2000-01-01' && d <= '2100-12-31';
 
+// Estorno/crédito no cartão (receita lançada no cartão): abate a fatura, nunca fica "a receber".
+const estornoCartao = l => l.tipo==='receita' && byId(S.contas,l.conta_id)?.tipo==='cartao';
+// situação da fatura do item: o estorno já entra quitado, então segue a fatura em que está
+const fatPaga = l => { if(!estornoCartao(l)) return !!l.pago; const c=byId(S.contas,l.conta_id); return faturaQuitada(c, faturaDe(c,l)); };
 function saldoConta(c){
   // no cartão, o saldo inicial é o limite já usado (vale digitado positivo ou negativo)
   let s = c.tipo==='cartao' ? -Math.abs(Number(c.saldo_inicial)||0) : (Number(c.saldo_inicial)||0);
@@ -622,6 +626,7 @@ const limiteUsado = c => -saldoConta(c);
 const limiteDisp = c => c.limite ? Number(c.limite) - limiteUsado(c) : null;
 const linhaCartao = c => `<span class="muted" style="font-size:12.5px">usado ${brl(limiteUsado(c))}</span> · <b class="${limiteDisp(c)!=null&&limiteDisp(c)<0?'neg':''}">${limiteDisp(c)!=null?brl(limiteDisp(c))+' disponível':'sem limite cadastrado'}</b>`;
 function statusL(l){
+  if(estornoCartao(l)) return {cls:'ok', t:'Abatido na fatura'};
   if(l.pago) return {cls:'ok', t: l.tipo==='receita'?'Recebido':'Pago'};
   if(l.previsto && ehCompraCartao(l)) return l.data<=hoje() ? {cls:'late', t:'Confirmar cobrança'} : {cls:'wait', t:'Previsto'};
   if(noCartaoPessoal(l) && S.escopo==='escritorio') return {cls:'wait', t:'Cartão pessoal · na fatura'};

@@ -8,7 +8,7 @@ function comprasCartao(cartoes){
   if(CRF.fav.length) L=L.filter(l=>CRF.fav.includes(l.favorecido_id||'∅'));
   const ehPrev=l=>l.previsto&&!l.pago;
   // sem escolha: faturas abertas e pagas (previstos ficam de fora); com escolha: o que estiver marcado
-  if(CRF.sit.length) L=L.filter(l=>CRF.sit.includes(ehPrev(l)?'prev':l.pago?'paga':'aberta')); else L=L.filter(l=>!ehPrev(l));
+  if(CRF.sit.length) L=L.filter(l=>CRF.sit.includes(ehPrev(l)?'prev':fatPaga(l)?'paga':'aberta')); else L=L.filter(l=>!ehPrev(l));
   if(CRF.parc.length) L=L.filter(l=>CRF.parc.includes(tipoCompra(l)));
   if(CRF.tipo.length) L=L.filter(l=>CRF.tipo.includes(l.tipo==='receita'?'estornos':'compras'));
   if(CRF.vmin!=='') L=L.filter(l=>Number(l.valor)>=Number(CRF.vmin)); if(CRF.vmax!=='') L=L.filter(l=>Number(l.valor)<=Number(CRF.vmax));
@@ -53,7 +53,7 @@ function relCartao(cartoes){
     <div class="card"><h3>Evolução das faturas</h3><div class="chart-box"><canvas id="chCart"></canvas></div></div>
   </div>
   <div class="card" style="padding:0"><div style="padding:16px 18px 0"><div class="row"><h3 class="grow" style="margin:0">Compras (${L.length})</h3><button class="btn sm no-print" onclick="crRecTog()">${CR_REC?'▾ Mostrar compras':'▴ Esconder compras'}</button></div></div>${CR_REC?'<div style="height:14px"></div>':`<div class="tbl-wrap" style="max-height:none"><table><thead><tr><th>Fatura</th><th>Data da compra</th><th>Descrição</th><th>Categoria</th>${CRF.cartao.length===1?'':'<th>Cartão</th>'}<th>Situação</th><th class="num">Valor</th></tr></thead><tbody>
-    ${L.map(l=>`<tr style="cursor:pointer" onclick="formLanc('${l.id}')"><td>${nomeFat(l._fat)}</td><td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}${l.escopo==='escritorio'&&S.escopo==='pessoal'?' <span class="pill neu" style="font-size:11px;padding:1px 7px">🏢 Escritório</span>':''}${pillTerc(l)}${l.favorecido_id?`<br><span class="muted">${esc(nomeFav(l.favorecido_id))}</span>`:''}</td><td>${esc(nomeCat(l.categoria_id))}</td>${CRF.cartao.length===1?'':`<td>${esc(l._c.nome)}</td>`}<td><span class="pill ${l.pago?'ok':'wait'}">${l.pago?'Fatura paga':'Na fatura'}</span></td><td class="num ${l.tipo==='receita'?'pos':''}">${l.tipo==='receita'?'estorno −':''}${brl(l.valor)}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhuma compra com esses filtros.</td></tr>'}
+    ${L.map(l=>`<tr style="cursor:pointer" onclick="formLanc('${l.id}')"><td>${nomeFat(l._fat)}</td><td>${fdata(l.data)}</td><td>${esc(l.descricao)}${sufParc(l)}${l.escopo==='escritorio'&&S.escopo==='pessoal'?' <span class="pill neu" style="font-size:11px;padding:1px 7px">🏢 Escritório</span>':''}${pillTerc(l)}${l.favorecido_id?`<br><span class="muted">${esc(nomeFav(l.favorecido_id))}</span>`:''}</td><td>${esc(nomeCat(l.categoria_id))}</td>${CRF.cartao.length===1?'':`<td>${esc(l._c.nome)}</td>`}<td><span class="pill ${fatPaga(l)?'ok':'wait'}">${fatPaga(l)?'Fatura paga':'Na fatura'}</span></td><td class="num ${l.tipo==='receita'?'pos':''}">${l.tipo==='receita'?'estorno −':''}${brl(l.valor)}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Nenhuma compra com esses filtros.</td></tr>'}
   </tbody></table></div>`}</div>`;
 }
 function ligarRelCartao(){
@@ -66,7 +66,7 @@ window.exportarCartao = modo => {
   const cartoes=contasE().filter(c=>c.tipo==='cartao'&&c.ativo), L=comprasCartao(cartoes);
   const ftxt=[CRF.cartao.length?(CRF.cartao.length>1?'Cartões: ':'Cartão: ')+CRF.cartao.map(nomeContaA).join(', '):'Todos os cartões',(CRF.per==='tudo'?'Todo o período':'Faturas de '+nomeFat(CRF.de)+' a '+nomeFat(CRF.ate)),CRF.cat.length?'Categoria: '+CRF.cat.map(x=>x==='∅'?'sem categoria':nomeCat(x)).join(', '):'',CRF.fav.length?'Estabelecimento: '+CRF.fav.map(x=>x==='∅'?'sem':nomeFav(x)).join(', '):'',CRF.cde||CRF.cate?'Compras de '+(fdata(CRF.cde)||'início')+' a '+(fdata(CRF.cate)||'hoje'):'',CRF.sit.length?txtMs(CRF.sit,OPS_SITC):'',CRF.parc.length?txtMs(CRF.parc,OPS_PARC):'',CRF.tipo.length?txtMs(CRF.tipo,OPS_TIPO):'',CRF.vmin!==''||CRF.vmax!==''?'Valor '+(CRF.vmin||'0')+' a '+(CRF.vmax||'∞'):'',CRF.busca?'Busca: '+CRF.busca:''].filter(Boolean).join(' · ');
   relatorioLista({modo, itens:L, cols:[['fat','Fatura',l=>nomeFat(l._fat)],['data','Data da compra',l=>fdata(l.data)],['desc','Descrição',l=>l.descricao+(l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:'')],
-      ['fav','Estabelecimento',l=>nomeFav(l.favorecido_id)],['cat','Categoria',l=>nomeCat(l.categoria_id)],['cart','Cartão',l=>l._c.nome],['sit','Situação',l=>l.pago?'Fatura paga':'Na fatura'],['obs','Observações',l=>l.obs||''],['valor','Valor',l=>valCart(l),true]],
+      ['fav','Estabelecimento',l=>nomeFav(l.favorecido_id)],['cat','Categoria',l=>nomeCat(l.categoria_id)],['cart','Cartão',l=>l._c.nome],['sit','Situação',l=>fatPaga(l)?'Fatura paga':'Na fatura'],['obs','Observações',l=>l.obs||''],['valor','Valor',l=>valCart(l),true]],
     presets:[['simples','Simples',['fat','data','desc','valor']],['completo','Completo',['fat','data','desc','fav','cat','cart','valor']]],
     filtrosTxt:ftxt, lsKey:'fbb_cart_cols', padrao:'fat,data,desc,cat,valor', titulo:'Relatório do cartão de crédito', arquivo:'Cartao', largas:['obs']});
 };

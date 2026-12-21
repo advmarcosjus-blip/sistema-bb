@@ -153,7 +153,7 @@ function finBase(){
   const doMes=L.filter(l=>ym(l.data)===S.mes), rec=doMes.filter(l=>l.tipo==='receita'), desp=doMes.filter(l=>l.tipo==='despesa');
   // a receber / a pagar: o que vence até o fim do mês selecionado (inclui atrasados); parcelas de meses futuros ficam de fora
   const [ya,ma]=S.mes.split('-').map(Number), fimM=S.mes+'-'+String(new Date(ya,ma,0).getDate()).padStart(2,'0');
-  const pendTodos=Ltodos.filter(l=>!l.pago && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), pend=pendTodos.filter(l=>(l.vencimento||l.data)<=fimM), venc=pendTodos.filter(l=>(l.vencimento||l.data)<hoje());
+  const pendTodos=Ltodos.filter(l=>!l.pago && !estornoCartao(l) && !(S.escopo==='escritorio'&&noCartaoPessoal(l))), pend=pendTodos.filter(l=>(l.vencimento||l.data)<=fimM), venc=pendTodos.filter(l=>(l.vencimento||l.data)<hoje());
   // com a caixinha marcada, o que outras pessoas ainda te devem entra no "a receber"
   // por pessoa: o que ela deve menos o crédito que já te passou
   let aDevolver=0; if(inclTerc()){ const dv=idsDevolvidos(), por={}; lancE().filter(l=>deTerceiro(l) && !dv.has(l.id) && l.data<=fimM).forEach(l=>{ const k=normNome(l.terceiro); por[k]=(por[k]||0)+Number(l.valor); });
@@ -199,7 +199,8 @@ WIDGETS.fin = {
     return `<h3>Saldos por conta</h3>${cs.map(c=>`<div class="list-item"><span class="grow">${esc(c.nome)} <span class="muted">· ${tipoContaNome(c.tipo)}</span></span><b class="${saldoConta(c)<0?'neg':''}">${brl(saldoConta(c))}</b></div>`).join('') || '<div class="empty">Cadastre suas contas em "Contas e categorias".</div>'}
     ${cs.length>1?`<div class="list-item" style="border-top:2px solid var(--line)"><span class="grow"><b>Total</b></span><b class="${tot<0?'neg':''}">${brl(tot)}</b></div>`:''}`; }},
   cartoes_lim:{t:'Lista: cartões de crédito',tam:'card',f:()=>{ const cs=contasE().filter(c=>c.ativo&&c.tipo==='cartao'); return `<h3>Cartões de crédito</h3>${cs.map(c=>{ const u=limiteUsado(c), L=Number(c.limite)||0, pct=L?Math.min(100,Math.max(0,u/L*100)):0;
-      const tot=m=>Math.max(0,itensFatura(c,m).filter(l=>!l.pago).reduce((a,l)=>a+(l.tipo==='despesa'?1:-1)*Number(l.valor),0));
+      // em aberto: compras não pagas menos os estornos da mesma fatura (o estorno já entra quitado)
+      const tot=m=>{ const it=itensFatura(c,m), dp=it.filter(l=>l.tipo==='despesa'&&!l.pago); return dp.length ? Math.max(0,dp.reduce((a,l)=>a+Number(l.valor),0)-it.filter(l=>l.tipo==='receita').reduce((a,l)=>a+Number(l.valor),0)) : 0; };
       const mA=mesFatura(c,hoje()), mF=ym(addMeses(mA+'-01',-1)), fechada=vencFatura(c,mF)>=hoje()?tot(mF):0;
       const info=(fechada?`fechada ${brl(fechada)} vence ${fdata(vencFatura(c,mF)).slice(0,5)} · `:'')+`atual ${brl(tot(mA))} vence ${fdata(vencFatura(c,mA)).slice(0,5)}`;
       return `<div class="list-item" style="display:block"><div class="row"><span class="grow"><b>${esc(c.nome)}</b><br><span class="muted" style="font-size:12px">fatura ${info}</span></span><span>${linhaCartao(c)}</span></div>${L?`<div style="height:6px;background:#e6e8ec;border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${pct>85?'#c62828':'var(--accent)'};border-radius:4px"></div></div><div class="muted" style="font-size:12px;margin-top:3px">Limite total ${brl(L)}</div>`:''}</div>`; }).join('')||'<div class="empty">Nenhum cartão cadastrado.</div>'}${totCartoes(cs)}`; }, ir:()=>{ S.view='cartoes'; render(); }},
@@ -370,7 +371,7 @@ function tabelaLanc(L){
 /* ---------- PENDENTES ---------- */
 VIEWS.pendentes = () => {
   PDF.transf=false; { const st=arrF(PDF.sit).filter(x=>['aberto','vencido'].includes(x)); PDF.sit = st.length ? st : ['aberto']; }
-  const L = relDados(PDF).L.filter(l=>!l.pago && l.tipo!=='transferencia' && !(S.escopo==='escritorio'&&noCartaoPessoal(l)));
+  const L = relDados(PDF).L.filter(l=>!l.pago && l.tipo!=='transferencia' && !estornoCartao(l) && !(S.escopo==='escritorio'&&noCartaoPessoal(l)));
   const venc = L.filter(l=>(l.vencimento||l.data)<hoje());
   const sum=a=>a.reduce((s,l)=>s+Number(l.valor),0);
   const bloco=(tit,arr)=>`<div class="card"><h3>${tit} · ${brl(sum(arr))}</h3>${arr.length?arr.map(itemPend).join(''):'<div class="empty">Nada aqui.</div>'}</div>`;
@@ -451,7 +452,7 @@ window.exportarFatura = modo => {
   const cartoes=contasE().filter(c=>c.tipo==='cartao'&&c.ativo&&(!FTF.cartao.length||FTF.cartao.includes(c.id))); const L=[];
   const meses=mesesFatura();
   cartoes.forEach(c=>filtraFat(S.lanc.filter(l=>l.conta_id===c.id && l.tipo!=='transferencia' && meses.includes(faturaDe(c,l))).map(l=>({...l,_c:c,_fat:faturaDe(c,l)}))).sort((a,b)=>a._fat.localeCompare(b._fat)||a.data.localeCompare(b.data)).forEach(l=>L.push(l)));
-  const sitT=l=>(l.tipo==='receita'?'Estorno · ':'')+(l.pago?'Fatura paga':(l.previsto?'Previsto (não confirmado)':'Confirmado'));
+  const sitT=l=>(l.tipo==='receita'?'Estorno · ':'')+(fatPaga(l)?'Fatura paga':(l.previsto?'Previsto (não confirmado)':'Confirmado'));
   const ftxt=[meses.length>1?'Faturas de '+nomeFat(meses[0])+' a '+nomeFat(meses[meses.length-1]):'Fatura de '+MESES[+meses[0].slice(5)-1]+' de '+meses[0].slice(0,4), FTF.cde||FTF.cate?'Compras de '+(fdata(FTF.cde)||'início')+' a '+(fdata(FTF.cate)||'hoje'):'', FTF.tipo.length?'Tipo: '+txtMs(FTF.tipo,OPS_TIPO):'', FTF.cartao.length?(FTF.cartao.length>1?'Cartões: ':'Cartão: ')+FTF.cartao.map(nomeContaA).join(', '):'Todos os cartões', FTF.cat.length?'Categoria: '+FTF.cat.map(x=>x==='∅'?'sem categoria':nomeCat(x)).join(', '):'', FTF.fav.length?'Estabelecimento: '+FTF.fav.map(x=>x==='∅'?'sem':nomeFav(x)).join(', '):'',
     FTF.sit.length?txtMs(FTF.sit,[['conf','Confirmados'],['prev','Previstos']]):'', FTF.parc.length?txtMs(FTF.parc,OPS_PARC):'', FTF.vmin||FTF.vmax?'Valor '+(FTF.vmin?'de '+brl(+FTF.vmin):'')+(FTF.vmax?' até '+brl(+FTF.vmax):''):'', FTF.busca?'Busca: '+FTF.busca:''].filter(Boolean);
   relatorioLista({modo, itens:L, cols:[['fat','Fatura',l=>nomeFat(l._fat)],['cart','Cartão',l=>l._c.nome],['data','Data da compra',l=>fdata(l.data)],['desc','Descrição',l=>l.descricao+(l.recorrente?' (fixo mensal)':l.total_parcelas>1?` (${l.parcela}/${l.total_parcelas})`:'')+(l.escopo==='escritorio'&&S.escopo==='pessoal'?' · ESCRITÓRIO':'')],

@@ -183,13 +183,13 @@ window.formLanc = (id, pre={}) => {
     const conta=$('#lConta').value||null, cartao=byId(S.contas,conta);
     const ehCartao = cartao?.tipo==='cartao' && tipo!=='transferencia';
     if(tipo==='transferencia' && (!conta || !$('#lDestino').value || conta===$('#lDestino').value)){ $('#lErr2').textContent='Escolha contas de origem e destino diferentes.'; return; }
-    // compra no cartão fica em aberto até a fatura ser paga
-    let pago = tipo==='transferencia' ? true : ehCartao ? (ed && ed.conta_id===conta ? !!ed.pago : false) : $('#lPago').checked;
+    // compra no cartão fica em aberto até a fatura ser paga; estorno/crédito no cartão (receita) já entra quitado e abate a fatura
+    let pago = tipo==='transferencia' ? true : ehCartao ? (tipo==='receita' ? true : ed && ed.conta_id===conta ? !!ed.pago : false) : $('#lPago').checked;
     // parcela de compra no cartão (data fixa): mesma data e conta, mantém a fatura; data nova, recalcula a partir da compra
     const gEd = ed&&ed.grupo_id ? S.lanc.filter(x=>x.grupo_id===ed.grupo_id) : [];
     const fixaEd = !!ed && ehCartao && (ed.parcela||0)>1 && grupoDataFixa(gEd);
     const venc = tipo==='transferencia' ? data : ehCartao ? (fixaEd ? (data===ed.data && conta===ed.conta_id && ed.vencimento ? ed.vencimento : vencParcela(cartao,data,ed.parcela)) : vencFatura(cartao, mesFatura(cartao,data))) : ($('#lVenc').value || data);
-    const base = {escopo:tipo==='transferencia'?(escConta(conta)||S.escopo):S.escopo,tipo,descricao:desc,valor,data,vencimento:venc,pago,data_pagamento:pago?(tipo==='transferencia'?(ed?.data_pagamento||data):ehCartao?(ed?.data_pagamento||hoje()):($('#lDataPg').value||ed?.data_pagamento||hoje())):null,
+    const base = {escopo:tipo==='transferencia'?(escConta(conta)||S.escopo):S.escopo,tipo,descricao:desc,valor,data,vencimento:venc,pago,data_pagamento:pago?(tipo==='transferencia'?(ed?.data_pagamento||data):ehCartao?(tipo==='receita'?data:(ed?.data_pagamento||hoje())):($('#lDataPg').value||ed?.data_pagamento||hoje())):null,
       conta_id:conta,conta_destino_id:tipo==='transferencia'?$('#lDestino').value:null,categoria_id:tipo==='transferencia'?null:($('#lCat').value||null),
       cliente_id:isEsc&&tipo!=='transferencia'?($('#lCli').value||null):null, processo_id:isEsc&&tipo!=='transferencia'?($('#lProc').value||null):null,
       natureza_honorario:isEsc&&tipo==='receita'?($('#lNat').value||null):null, reembolsavel:isEsc&&tipo==='despesa'?$('#lReemb').checked:false,
@@ -266,7 +266,7 @@ window.formLanc = (id, pre={}) => {
         if(semFim && i>0 && d>addMeses(hoje(),REC_HORIZ)) break;
         const r={...base, valor:v, data:d, grupo_id:grupo, parcela:n>1?i+1:null, total_parcelas:n>1&&!semFim?n:null};
         if(semFim) r.recorrente=true;
-        if(ehCartao){ r.vencimento=fixa?vencParcela(cartao,data,i+1):vencFatura(cartao,mesFatura(cartao,d)); r.pago=false; r.data_pagamento=null; }
+        if(ehCartao){ r.vencimento=fixa?vencParcela(cartao,data,i+1):vencFatura(cartao,mesFatura(cartao,d)); r.pago=tipo==='receita'; r.data_pagamento=r.pago?d:null; }
         else if(tipo!=='transferencia'){ r.vencimento=addMeses(venc,i); if(i>0){ r.pago=false; r.data_pagamento=null; } }
         r.previsto = !!(ehCartao && rep==='fixo' && d>hoje());
         aplicaCred(r);
