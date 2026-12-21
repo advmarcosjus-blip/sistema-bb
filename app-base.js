@@ -463,6 +463,7 @@ async function carregar(){
   // passivos (Pessoal): se a tabela ainda não existir (migração 46), o resto do sistema segue normal
   { const r=await sb.from('passivos').select('*').order('created_at'); S.passivos=r.error?[]:r.data; S.passivosErro=!!r.error; }
   await tm('Lançamentos fixos (meses seguintes)', estenderRecorrentes());
+  try{ if(typeof reconciliarFaturas==='function') await reconciliarFaturas(); }catch(e){ console.warn('faturas',e); }
 }
 /* despesa/receita fixa mensal sem prazo: mantém lançamentos gerados até 12 meses à frente */
 const REC_HORIZ=12;

@@ -182,6 +182,7 @@ window.formLanc = (id, pre={}) => {
     if(favNome){ const ex=favsE().find(f=>f.nome.toLowerCase()===favNome.toLowerCase()); if(ex) favId=ex.id; else { const d=await q(sb.from('favorecidos').insert({escopo:S.escopo,nome:favNome}).select()); S.favorecidos.push(d[0]); favId=d[0].id; } }
     const conta=$('#lConta').value||null, cartao=byId(S.contas,conta);
     const ehCartao = cartao?.tipo==='cartao' && tipo!=='transferencia';
+    const contaAnt = ed?.conta_id;
     if(tipo==='transferencia' && (!conta || !$('#lDestino').value || conta===$('#lDestino').value)){ $('#lErr2').textContent='Escolha contas de origem e destino diferentes.'; return; }
     // compra no cartão fica em aberto até a fatura ser paga; estorno/crédito no cartão (receita) já entra quitado e abate a fatura
     let pago = tipo==='transferencia' ? true : ehCartao ? (tipo==='receita' ? true : ed && ed.conta_id===conta ? !!ed.pago : false) : $('#lPago').checked;
@@ -275,7 +276,14 @@ window.formLanc = (id, pre={}) => {
       const ins=await q(sb.from('lancamentos').insert(rows).select()); S.lanc=ins.concat(S.lanc);
       for(const d of ins) await sincReembolso(d);
     }
-    fecharModal(); render(); ofereceDesfazer(base.reembolsavel&&tipo==='despesa'&&isEsc?'Lançamento salvo. Reembolso lançado como receita a receber do cliente.':'Lançamento salvo.', fotoD);
+    // compra no cartão caindo numa fatura que já foi paga: quita junto (ou avisa quanto falta no pagamento)
+    let msgFat='';
+    if(ehCartao || (ed && byId(S.contas,ed.conta_id)?.tipo==='cartao')){
+      const {n:nq, falta}=await reconciliarFaturas([...new Set([cartao, ed&&byId(S.contas,contaAnt)])].filter(c=>c?.tipo==='cartao'));
+      if(nq) msgFat=` Fatura já paga: ${nq>1?nq+' compras quitadas':'compra quitada'} junto.`;
+      else if(falta.length) msgFat=` A fatura de ${falta.map(f=>nomeFat(f.mes)).join(', ')} já tem pagamento registrado, mas faltam ${brl(falta.reduce((s,f)=>s+f.falta,0))}: confira o valor do pagamento.`;
+    }
+    fecharModal(); render(); ofereceDesfazer((base.reembolsavel&&tipo==='despesa'&&isEsc?'Lançamento salvo. Reembolso lançado como receita a receber do cliente.':'Lançamento salvo.')+msgFat, fotoD);
   };
   if(ed) $('#lDel').onclick = () => {
     if(ed.grupo_id){

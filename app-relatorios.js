@@ -84,6 +84,20 @@ async function quitarFatura(c, mes, dataPg){
   await q(sb.from('lancamentos').update(upd).in('id',abertos.map(l=>l.id))); abertos.forEach(l=>Object.assign(l,upd));
   return abertos.length;
 }
+// Compra lançada ou movida para uma fatura que já tem pagamento registrado: se o pagamento cobre o total, ela é quitada junto.
+// Devolve {n: compras quitadas, falta: [{c, mes, falta}]} das faturas com pagamento que ainda não fecha o total.
+const pagtosFatura = (c, mes) => S.lanc.filter(l=>l.tipo==='transferencia' && l.conta_destino_id===c.id && l.obs===('fatura:'+mes));
+async function reconciliarFaturas(cs){
+  let n=0; const falta=[];
+  for(const c of (cs||S.contas.filter(x=>x.tipo==='cartao')).filter(Boolean)){
+    const meses=new Set(S.lanc.filter(l=>l.conta_id===c.id && l.tipo==='despesa' && !l.pago && !l.previsto).map(l=>faturaDe(c,l)));
+    for(const m of meses){ const pg=pagtosFatura(c,m); if(!pg.length) continue;
+      const r=await quitarFatura(c, m, pg.map(l=>l.data_pagamento||l.data).sort().pop()); n+=r;
+      if(!r){ const it=itensFatura(c,m), tot=it.reduce((s,l)=>s+(l.tipo==='despesa'?1:-1)*Number(l.valor),0), pago=pg.reduce((s,l)=>s+Number(l.valor),0);
+        if(tot-pago>0.004) falta.push({c, mes:m, falta:Math.round((tot-pago)*100)/100}); } }
+  }
+  return {n, falta};
+}
 window.pagarFatura = (cartaoId, valor, mesFat) => {
   const c = byId(S.contas,cartaoId); mesFat = mesFat || S.mes;
   const origens = contasE().filter(x=>x.tipo!=='cartao'&&x.ativo);
