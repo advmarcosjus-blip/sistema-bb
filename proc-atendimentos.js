@@ -167,7 +167,9 @@ async function salvarAt(id, row){
     if(['fechou','perdido'].includes(row.etapa)){ if(!row.fechado_em){ row.fechado_em=hoje(); row.fechado_hora=agoraHM(); } }
     else { row.fechado_em=null; row.fechado_hora=null; }
   }
+  const antes=a.etapa;
   await q(sb.from('atendimentos').update(row).eq('id',id)); Object.assign(a,row);
+  if(row.etapa && row.etapa!==antes){ if(row.etapa==='fechou') registrarAto('atend_fechado',{unico:true, ref_id:id, cliente_id:a.cliente_id, descricao:a.nome+(a.assunto?' · '+a.assunto:'')}); else if(antes==='fechou') desfazerAto('atend_fechado', id); }
 }
 window.etapaAt = async (id, etapa) => { await salvarAt(id,{etapa}); toast('Etapa: '+ETAPAS_AT[etapa]+'.'); render(); };
 
@@ -254,7 +256,8 @@ window.formAtendimento = id => {
     if(row.telefone && ![10,11].includes(row.telefone.replace(/\D/g,'').length)){ $('#aErr').textContent='Telefone incompleto: informe o DDD e o número, ex.: (38) 99999-0000.'; $('#aTel').focus(); return; }
     if(row.etapa==='perdido' && a.etapa!=='perdido') row.etapa_ant=a.etapa==='fechou'?'proposta':a.etapa;
     if(id){ await salvarAt(id,row); }
-    else { if(['fechou','perdido'].includes(row.etapa)){ row.fechado_em=hoje(); row.fechado_hora=agoraHM(); } const d=await q(sb.from('atendimentos').insert(row).select()); S.atendimentos.unshift(d[0]); }
+    else { if(['fechou','perdido'].includes(row.etapa)){ row.fechado_em=hoje(); row.fechado_hora=agoraHM(); } const d=await q(sb.from('atendimentos').insert(row).select()); S.atendimentos.unshift(d[0]); const at=d[0], dsc=at.nome+(at.assunto?' · '+at.assunto:'');
+      registrarAtos([{tipo:'atendimento', ref_id:at.id, cliente_id:at.cliente_id, descricao:dsc}].concat(at.etapa==='fechou'?[{tipo:'atend_fechado', ref_id:at.id, cliente_id:at.cliente_id, descricao:dsc}]:[])); }
     fecharModal(); toast('Atendimento salvo.'); render();
   };
   if(id&&$('#aDel')) $('#aDel').onclick=()=>confirmar(`Excluir o atendimento de "${a.nome}"?`, async()=>{ await q(sb.from('atendimentos').delete().eq('id',id)); S.atendimentos=S.atendimentos.filter(x=>x.id!==id); fecharModal(); render(); });

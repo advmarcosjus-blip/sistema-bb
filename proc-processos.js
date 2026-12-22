@@ -207,6 +207,7 @@ window.formProcesso = (id, pre={}) => {
     <label class="f"><span>Juízo / vara</span><input id="xVara" value="${esc(p.vara||'')}" list="dlVara"><datalist id="dlVara">${varas.map(x=>`<option value="${esc(x)}">`).join('')}</datalist></label>
     <label class="f"><span>Distribuição</span><input id="xDist" type="date" value="${p.distribuicao||''}"></label>
     <label class="f"><span>Valor da causa</span><input id="xVal" type="number" step="0.01" value="${p.valor_causa??''}"></label>
+    <div class="s2" style="margin:-2px 0 10px"><label class="chk" style="margin:0"><input type="checkbox" id="xDR" ${p.demanda_reprimida?'checked':''}> <b>Demanda reprimida</b>: processo que já existia antes de ser cadastrado no sistema (não conta como processo novo nos atos)</label><div class="muted" id="xDRAviso" style="font-size:12.5px;margin-top:2px"></div></div>
     <div class="s2" style="margin-bottom:10px"><span style="display:block;font-size:12.5px;color:var(--ink2);margin-bottom:6px">Etiquetas <span class="muted">(clique para marcar)</span></span>
       <div id="xEtqBox" style="display:flex;flex-wrap:wrap;gap:6px"></div>
       <div class="row" style="margin-top:8px"><input id="xEtqNova" placeholder="Nova etiqueta" style="padding:6px 9px;border:1px solid var(--line);border-radius:6px;width:200px"><button class="btn sm" type="button" id="xEtqAdd">+ Criar</button></div></div>
@@ -266,12 +267,16 @@ window.formProcesso = (id, pre={}) => {
     if(!ex){ const d=await q(sb.from('etiquetas').insert({nome:n,cor:CORES_ETQ[(S.etiquetas||[]).length%CORES_ETQ.length]}).select()); S.etiquetas.push(d[0]); ex=d[0]; }
     etqSel.add(ex.nome); $('#xEtqNova').value=''; pintaEtq(); };
   $('#xEtqNova').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); $('#xEtqAdd').click(); } };
-  const estado=()=>({numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,jurisdicao:$('#xJur').value,mp_atua:$('#xMp').checked,partes:(lerPartes(),JSON.parse(JSON.stringify(PT))),sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:[...etqSel],segredo:$('#xSeg').checked,monitorar_djen:$('#xMon').checked,obs:$('#xObs').value,status:$('#xSt').value,numeros_vinculados:$('#xVinc').value,apenso_de:$('#xApDe')?$('#xApDe').value:(p.apenso_de||''),apenso_motivo:$('#xApMot')?$('#xApMot').value:(p.apenso_motivo||''),apenso_data:$('#xApData')?$('#xApData').value:(p.apenso_data||'')});
+  const estado=()=>({demanda_reprimida:!!$('#xDR')?.checked,numero:$('#xNum').value,cliente_id:$('#xCli').value,acao:$('#xAcao').value,jurisdicao:$('#xJur').value,mp_atua:$('#xMp').checked,partes:(lerPartes(),JSON.parse(JSON.stringify(PT))),sistema:$('#xSis').value,tribunal:$('#xTrib').value,comarca:$('#xCom').value,vara:$('#xVara').value,distribuicao:$('#xDist').value,valor_causa:$('#xVal').value,etiquetas:[...etqSel],segredo:$('#xSeg').checked,monitorar_djen:$('#xMon').checked,obs:$('#xObs').value,status:$('#xSt').value,numeros_vinculados:$('#xVinc').value,apenso_de:$('#xApDe')?$('#xApDe').value:(p.apenso_de||''),apenso_motivo:$('#xApMot')?$('#xApMot').value:(p.apenso_motivo||''),apenso_data:$('#xApData')?$('#xApData').value:(p.apenso_data||'')});
   // campos do apensamento: motivo e data só aparecem quando há principal escolhido
   const apVis=()=>{ if(!$('#xApDe')) return; const v=$('#xApDe').value; document.querySelectorAll('#modalBox .xApX').forEach(e=>e.classList.toggle('hidden',!v));
     $('#modalBox .xApAndL').classList.toggle('hidden', v===(p.apenso_de||''));
     if(v && !$('#xApData').value) $('#xApData').value=hoje(); };
   if($('#xApDe')){ $('#xApDe').onchange=apVis; apVis(); }
+  // aviso: processo novo no cadastro, mas distribuído há tempo (depois do marco zero, cadastro antigo deve ser marcado)
+  const avisoDR=()=>{ const d=$('#xDist').value, el=$('#xDRAviso'); if(!el) return;
+    el.textContent = !id && !$('#xDR').checked && typeof MARCO_ZERO!=='undefined' && hoje()>=MARCO_ZERO && d && d<addDias(hoje(),-60) ? `Distribuído em ${fdata(d)}: se você já atuava neste processo antes de cadastrá-lo, marque Demanda reprimida.` : ''; };
+  $('#xDist').addEventListener('change',avisoDR); $('#xDR').addEventListener('change',avisoDR); avisoDR();
   if($('#xNovoCli')) $('#xNovoCli').onclick=()=>{ const st=estado(); formCliente(null, novo=>formProcesso(id, Object.assign(st,{cliente_id:novo.id}))); };
   // número: confere o dígito verificador e avisa na hora se o processo já está cadastrado
   const msgDupProc = r => `⚠ Este número já está cadastrado${r.vinculado?' como número vinculado':''} no processo de <b>${esc(nomeCli(r.processo.cliente_id))}</b>${r.vinculado?' ('+esc(r.processo.numero||'')+')':''}. <button type="button" class="btn sm" id="xDupAbrir">Abrir esse processo</button>`;
@@ -292,6 +297,7 @@ window.formProcesso = (id, pre={}) => {
         polo: P.lado==='terceiro' ? 'Terceiro interessado' : P.denom[P.lado==='ativo'?0:1],
         parte_contraria: contra.length ? contra[0].nome+(contra.length>1?(contra.length===2?' e '+contra[1].nome:' e outros'):'') : null}); }
     if(!row.acao){ $('#xErr').textContent='Informe a ação / classe.'; return; }
+    if(st.demanda_reprimida || p.demanda_reprimida!==undefined) row.demanda_reprimida=!!st.demanda_reprimida; // sem a migração 58 o cadastro segue normal
     // não deixa cadastrar o mesmo processo duas vezes (o banco também impede)
     const dupP=processoComNumero(S.processos,row.numero,id);
     if(dupP && (!dupP.vinculado || !id)){ $('#xErr').innerHTML='Não é possível salvar. '+msgDupProc(dupP); $('#xDupAbrir').onclick=()=>{ modalSujo=false; fecharModal(); abrirProcesso(dupP.processo.id); }; toast('Processo já cadastrado.'); return; }
@@ -300,8 +306,8 @@ window.formProcesso = (id, pre={}) => {
     const gravar = async r => id ? sb.from('processos').update(r).eq('id',id).select() : sb.from('processos').insert(r).select();
     let res = await gravar(row);
     if(res.error && /partes|jurisdicao|mp_atua/.test(res.error.message||'')){ const {partes,jurisdicao,mp_atua,...sem}=row; res=await gravar(sem); if(!res.error) toast('Salvo sem as partes detalhadas: rode a migração 48 no Supabase.'); }
-    if(res.error){ $('#xErr').textContent='Não foi possível salvar: '+res.error.message; return; }
-    if(id) Object.assign(p,row); else { S.processos.push(res.data[0]); pid=res.data[0].id; }
+    if(res.error){ $('#xErr').textContent=/demanda_reprimida/.test(res.error.message||'')?'Para marcar Demanda reprimida, rode antes a migração 58 no Supabase.':'Não foi possível salvar: '+res.error.message; return; }
+    if(id) Object.assign(p,row); else { S.processos.push(res.data[0]); pid=res.data[0].id; registrarAto('processo',{ref_id:pid, processo_id:pid, cliente_id:row.cliente_id, descricao:[row.numero,row.acao].filter(Boolean).join(' · ')}); }
     if($('#xApDe')) await gravarApenso(pid,st.apenso_de,st.apenso_motivo.trim(),st.apenso_data,$('#xApAnd').checked);
     fecharModal(); toast('Processo salvo.'); abrirProcesso(pid);
   };
@@ -325,7 +331,7 @@ window.formAndamento = (pid, id) => {
     const row={processo_id:pid,data:$('#aData').value,tipo:$('#aTipo').value,descricao:$('#aDesc').value.trim()};
     if(!row.descricao||!dataValida(row.data)){ toast('Preencha data e descrição.'); return; }
     if(id){ await q(sb.from('andamentos').update(row).eq('id',id)); Object.assign(a,row); }
-    else { const d=await q(sb.from('andamentos').insert(row).select()); S.andamentos.unshift(d[0]); }
+    else { const d=await q(sb.from('andamentos').insert(row).select()); S.andamentos.unshift(d[0]); registrarAto('andamento',{ref_id:d[0].id, processo_id:pid, cliente_id:byId(S.processos,pid)?.cliente_id, descricao:(TIPOS_AND[row.tipo]||'')+': '+row.descricao.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').slice(0,200)}); }
     const p=byId(S.processos,pid); if(p){ p.updated_at=new Date().toISOString(); sb.from('processos').update({updated_at:p.updated_at}).eq('id',pid).then(()=>{}); }
     const criarPrazo = !id && $('#aPrazo')?.checked;
     fecharModal(); toast('Andamento salvo.');

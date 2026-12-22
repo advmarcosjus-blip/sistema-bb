@@ -279,6 +279,7 @@ window.formCliente = (id, aoSalvar, pre) => {
     <label class="f"><span>Telefone principal</span><input id="kTel" value="${esc(c.telefone||'')}" style="font-weight:700"></label>
     <label class="f s2"><span>E-mail</span><input id="kEmail" value="${esc(c.email||'')}"></label>
     <label class="f s2"><span>E-mail secundário</span><input id="kEmail2" value="${esc(c.email2||'')}"></label>
+    <label class="chk s2" style="margin:0 0 10px" title="Cliente que já existia antes de ser cadastrado no sistema: não conta como cliente novo nos atos"><input type="checkbox" id="kDR" ${c.demanda_reprimida?'checked':''}> <b>Demanda reprimida</b>: já era cliente antes do cadastro no sistema (não conta como cliente novo)</label>
     <label class="chk" style="align-self:end;margin-bottom:14px"><input type="checkbox" id="kAtivo" ${c.ativo!==false?'checked':''}> Cliente ativo</label>
     <label class="chk" style="align-self:end;margin-bottom:14px" title="Busca diariamente no DJEN publicações em nome deste cliente, inclusive em processos em que você ainda não está habilitado"><input type="checkbox" id="kMon" ${c.monitorar_djen?'checked':''}> Monitorar publicações</label>
     <div class="s4" style="margin:-4px 0 10px"><div id="kTels" style="display:grid;gap:6px"></div><button type="button" class="btn sm" id="kTelMais" style="margin-top:6px">+ outro telefone</button></div>
@@ -413,6 +414,7 @@ window.formCliente = (id, aoSalvar, pre) => {
       nacionalidade:$('#kNac').value.trim()||null,naturalidade:$('#kNat').value.trim()||null,naturalidade_uf:$('#kNatUf').value||null,nome_mae:$('#kMae').value.trim()||null,nome_pai:$('#kPai').value.trim()||null,estado_civil:$('#kEc').value.trim()||null,profissao:$('#kProf').value.trim()||null,telefone:mascaraTel($('#kTel').value.trim())||null,telefones_extra:[...document.querySelectorAll('#kTels .kTelX')].map(d=>({tel:mascaraTel(d.querySelector('.kTelN').value.trim()),desc:d.querySelector('.kTelD').value.trim()})).filter(t=>t.tel),email:$('#kEmail').value.trim()||null,
       ...lerEnd(), ativo:$('#kAtivo').checked,monitorar_djen:$('#kMon').checked,obs:$('#kObs').value.trim()||null};
     row.endereco = montarEndereco(row) || (c.endereco && !row.logradouro ? c.endereco : null);
+    if($('#kDR')?.checked || c.demanda_reprimida!==undefined) row.demanda_reprimida=!!$('#kDR')?.checked; // sem a migração 58 o cadastro segue normal
     if(!row.nome){ $('#kErr').textContent='Informe o nome.'; return; }
     if(precisaRep(row) && !row.representante_id && !$('#kOk').dataset.ok){ $('#kErr').innerHTML = (row.tipo==='PJ'?'Pessoa jurídica':'Cliente menor ou incapaz')+' sem representante: os documentos não poderão ser gerados até informar. Clique em Salvar de novo para salvar assim mesmo.'; $('#kOk').dataset.ok='1'; return; }
     // CPF/CNPJ: número precisa ser válido e não pode existir em outro cliente (o banco também impede)
@@ -421,7 +423,7 @@ window.formCliente = (id, aoSalvar, pre) => {
     if(dup){ checaDoc(true); $('#kErr').innerHTML='Não é possível salvar: já existe cliente cadastrado com este CPF/CNPJ (<b>'+esc(dup.nome)+'</b>).'; toast('CPF/CNPJ já cadastrado para '+dup.nome+'.'); return; }
     let novo;
     if(id){ await q(sb.from('clientes').update(row).eq('id',id)); Object.assign(c,row); novo=c; }
-    else { const d=await q(sb.from('clientes').insert(row).select()); S.clientes.push(d[0]); novo=d[0]; }
+    else { const d=await q(sb.from('clientes').insert(row).select()); S.clientes.push(d[0]); novo=d[0]; registrarAto('cliente',{ref_id:novo.id, cliente_id:novo.id, descricao:novo.nome}); }
     S.clientes.sort((a,b)=>a.nome.localeCompare(b.nome));
     fecharModal(); toast('Cliente salvo.');
     if(aoSalvar) aoSalvar(novo); else render();

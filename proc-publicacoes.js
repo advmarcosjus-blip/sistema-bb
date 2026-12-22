@@ -220,6 +220,15 @@ window.selPub = (id, on) => { on ? PUBSEL.add(id) : PUBSEL.delete(id); pintaSelP
 window.selPubTodas = on => { document.querySelectorAll('.pubSel').forEach(c=>{ c.checked=on; on ? PUBSEL.add(c.dataset.id) : PUBSEL.delete(c.dataset.id); }); pintaSelPub(); };
 function pintaSelPub(){ const b=$('#pubLote'); if(!b) return; const vis=[...document.querySelectorAll('.pubSel')], n=vis.filter(c=>c.checked).length;
   b.classList.toggle('hidden', !n); $('#pubLoteN').textContent=n+' selecionada(s)'; const t=$('#pubTodas'); if(t){ t.checked=!!vis.length && n===vis.length; t.indeterminate=n>0 && n<vis.length; } }
+// atos: tratar/ignorar conta uma vez por publicação; voltar para "nova" desfaz
+const atoPub = (L, st, desc) => {
+  const ids=L.map(x=>x.id); if(!ids.length) return;
+  if(st==='nova'){ desfazerAto(['pub_tratada','pub_ignorada'], ids); return; }
+  const tipo=st==='tratada'?'pub_tratada':'pub_ignorada';
+  desfazerAto(tipo==='pub_tratada'?'pub_ignorada':'pub_tratada', ids);
+  registrarAtos(L.map(x=>{ const p=byId(S.processos,x.processo_id); return {tipo, ref_id:x.id, processo_id:x.processo_id||null, cliente_id:p?.cliente_id||null,
+    descricao:(desc||(st==='tratada'?'Só ciência':'Ignorada'))+' · '+(x.tipo_documento||x.tipo_comunicacao||'Intimação')+(x.numero?' · '+x.numero:'')}; }), true);
+};
 window.statusPubLote = async st => {
   const ids=[...document.querySelectorAll('.pubSel:checked')].map(c=>c.dataset.id); if(!ids.length) return;
   const L=ids.map(id=>byId(S.publicacoes,id)).filter(Boolean);
@@ -229,7 +238,7 @@ window.statusPubLote = async st => {
     for(let i=0;i<ids.length;i+=100){ const parte=ids.slice(i,i+100), upd=evs.length?{status:st,evento_id:null}:{status:st};
       if(evs.length){ const a=parte.filter(id=>evs.includes(byId(S.publicacoes,id)?.evento_id)), o=parte.filter(id=>!a.includes(id)); if(a.length) await q(sb.from('publicacoes').update({status:st,evento_id:null}).in('id',a)); if(o.length) await q(sb.from('publicacoes').update({status:st}).in('id',o)); }
       else await q(sb.from('publicacoes').update(upd).in('id',parte)); }
-    L.forEach(x=>{ if(evs.includes(x.evento_id)) x.evento_id=null; x.status=st; });
+    L.forEach(x=>{ if(evs.includes(x.evento_id)) x.evento_id=null; x.status=st; }); atoPub(L, st);
     ids.forEach(id=>PUBSEL.delete(id)); toast(`${ids.length} publicação(ões) ${st==='tratada'?'marcada(s) como tratada(s)':st==='ignorada'?'ignorada(s)':'de volta para novas'}.`); render();
   };
   if(evs.length) return confirmar(`Ignorar ${ids.length} publicação(ões)? ${evs.length} prazo(s) lançado(s) na agenda também será(ão) apagado(s).`, exec);
@@ -238,8 +247,8 @@ window.statusPubLote = async st => {
 window.statusPub = async (id, st) => {
   const x=byId(S.publicacoes,id);
   if(st==='ignorada' && x.evento_id && byId(S.eventos,x.evento_id) && !byId(S.eventos,x.evento_id).concluido){
-    return confirmar('Ignorar esta publicação? O prazo lançado na agenda também será apagado.', async()=>{ await q(sb.from('eventos').delete().eq('id',x.evento_id)); S.eventos=S.eventos.filter(e=>e.id!==x.evento_id); await q(sb.from('publicacoes').update({status:st,evento_id:null}).eq('id',id)); Object.assign(x,{status:st,evento_id:null}); render(); }); }
-  await q(sb.from('publicacoes').update({status:st}).eq('id',id)); x.status=st; render();
+    return confirmar('Ignorar esta publicação? O prazo lançado na agenda também será apagado.', async()=>{ await q(sb.from('eventos').delete().eq('id',x.evento_id)); S.eventos=S.eventos.filter(e=>e.id!==x.evento_id); await q(sb.from('publicacoes').update({status:st,evento_id:null}).eq('id',id)); Object.assign(x,{status:st,evento_id:null}); atoPub([x],st); render(); }); }
+  await q(sb.from('publicacoes').update({status:st}).eq('id',id)); x.status=st; atoPub([x],st); render();
 };
 // Tratar publicação: confirma o prazo, escolhe úteis/corridos e lança o evento na agenda
 window.tratarPub = id => {
@@ -297,7 +306,7 @@ window.tratarPub = id => {
       if(sem){
         if(x.evento_id && byId(S.eventos,x.evento_id)){ await q(sb.from('eventos').delete().eq('id',x.evento_id)); S.eventos=S.eventos.filter(e=>e.id!==x.evento_id); }
         await q(sb.from('publicacoes').update({status:'tratada',evento_id:null}).eq('id',id)); Object.assign(x,{status:'tratada',evento_id:null});
-        toast('Publicação tratada, sem prazo na agenda.');
+        toast('Publicação tratada, sem prazo na agenda.'); atoPub([x],'tratada','Só ciência');
       } else {
         const upd={prazo_dias:n>0?n:null, prazo_presumido:false, prazo_corridos:cr, prazo_urgente:urg, prazo_manual:man};
         if(!man && !x.prazo_manual) delete upd.prazo_manual; // sem a migração 57 o fluxo normal continua funcionando
@@ -306,6 +315,7 @@ window.tratarPub = id => {
         const e=await criarEventoPub(x, nota, {fim, evento:evd});
         await q(sb.from('publicacoes').update({evento_id:e.id,data_fim:e.fim,status:'tratada'}).eq('id',id));
         Object.assign(x,{evento_id:e.id,data_fim:e.fim,status:'tratada'});
+        atoPub([x],'tratada','Prazo até '+isoBr(e.fim));
         toast(`${man?'Vencimento informado':`Prazo de ${n} ${cr?'dias corridos':'dias úteis'}`}: vence ${isoBr(e.fim)}. Evento lançado em ${isoBr(byId(S.eventos,e.id)?.data)}.`);
       }
       if($('#tpAnd')?.checked) await andamentoDaPub(id, nota, true);

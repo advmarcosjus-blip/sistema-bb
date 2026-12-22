@@ -162,6 +162,8 @@ const conclusaoEm = d => !d || d===hoje() ? new Date().toISOString() : new Date(
 window.concluirEvento = async (id, ok, dataConc) => {
   const e=byId(S.eventos,id); const upd={concluido:ok, concluido_em: ok?conclusaoEm(dataConc):null};
   await q(sb.from('eventos').update(upd).eq('id',id)); Object.assign(e,upd); toast(ok?'Concluído.':'Reaberto.'); render();
+  if(ok) registrarAto('evento_concluido',{unico:true, ref_id:id, data:upd.concluido_em, processo_id:e.processo_id, cliente_id:e.cliente_id||byId(S.processos,e.processo_id)?.cliente_id, descricao:e.titulo});
+  else desfazerAto('evento_concluido', id);
 };
 // dias úteis forenses: pula fins de semana, feriados e o recesso de 20/12 a 20/01 (mesma regra das publicações)
 function somarDiasUteis(iso, n){ let d=iso; for(let i=0;i<n;i++) d=proxUtil(d); return d; }
@@ -245,7 +247,7 @@ window.formEvento = (id, pre={}) => {
     if(!row.titulo){ $('#eErr').textContent='Informe o título.'; return; }
     if(!dataValida(row.data)){ $('#eErr').textContent='Data inválida.'; return; }
     if(id){ await q(sb.from('eventos').update(row).eq('id',id)); Object.assign(e,row); }
-    else { const d=await q(sb.from('eventos').insert(row).select()); S.eventos.push(d[0]); }
+    else { const d=await q(sb.from('eventos').insert(row).select()); S.eventos.push(d[0]); registrarAto('evento_criado',{ref_id:d[0].id, processo_id:row.processo_id, cliente_id:row.cliente_id||byId(S.processos,row.processo_id)?.cliente_id, descricao:row.titulo}); }
     fecharModal(); toast('Salvo na agenda.'); render();
   };
   if(id&&$('#eDel')) $('#eDel').onclick=()=>confirmar('Excluir este compromisso?',async()=>{ await q(sb.from('eventos').delete().eq('id',id)); S.eventos=S.eventos.filter(x=>x.id!==id); render(); });

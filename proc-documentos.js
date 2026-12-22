@@ -372,7 +372,7 @@ VIEWS.p_documentos = () => {
         if(apagar.length){ await q(sb.from('lancamentos').delete().in('id',apagar)); S.lanc=S.lanc.filter(l=>!apagar.includes(l.id)); }
         if(manter.length){ const um={numero_contrato:reg.numero,cliente_id:cli.id,processo_id:pid,...(d.declarado?{declarado:d.declarado==='sim'}:{})}; await q(sb.from('lancamentos').update(um).in('id',manter.map(l=>l.id))); manter.forEach(l=>Object.assign(l,um)); }
       } else { const ls=(S.lanc||[]).filter(l=>l.contrato_id===kEd.id); if(ls.length){ await q(sb.from('lancamentos').update({numero_contrato:reg.numero}).eq('contrato_id',kEd.id)); ls.forEach(l=>l.numero_contrato=reg.numero); } }
-    } else { ins=await q(sb.from('contratos').insert(reg).select()); S.contratos.unshift(ins[0]); }
+    } else { ins=await q(sb.from('contratos').insert(reg).select()); S.contratos.unshift(ins[0]); registrarAto('documento',{ref_id:ins[0].id, processo_id:pid, cliente_id:cli.id, descricao:m.nome+(reg.numero?' nº '+reg.numero:'')}); }
     if(ehDono() && $('#dLanc').checked && _tot>0){
       const cat=S.categorias.find(c=>c.escopo==='escritorio'&&c.tipo==='receita'&&/contratu/i.test(c.nome));
       const base={escopo:'escritorio',tipo:'receita',pago:false,declarado:d.declarado==='sim',categoria_id:cat?.id||null,cliente_id:cli.id,processo_id:pid,natureza_honorario:'contratual',contrato_id:ins[0].id,numero_contrato:d.numero_contrato||null,forma_pagamento:window.formaPg?window.formaPg(_fp):null,antecipacao:/cart/i.test(_fp||'')&&$('#dAntec')?.checked!==false,obs:obsContrato(d.numero_contrato, d.objeto)};

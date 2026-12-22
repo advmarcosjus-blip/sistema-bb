@@ -207,6 +207,7 @@ const ICO = {
 "p_processos": "<rect x=\"2\" y=\"7\" width=\"20\" height=\"14\" rx=\"2\"/><path d=\"M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\"/>",
 "p_agenda": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M16 2v4M8 2v4M3 10h18\"/>",
 "p_publicacoes": "<path d=\"M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2\"/><path d=\"M18 14h-8M15 18h-5M10 6h8v4h-8z\"/>",
+"p_atos": "<path d=\"M3 3v18h18\"/><path d=\"M7 15l3-4 3 3 5-7\"/><circle cx=\"18\" cy=\"7\" r=\"1.5\"/>",
 "p_etiquetas": "<path d=\"M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z\"/><path d=\"M7 7h.01\"/>",
 "p_documentos": "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z\"/><path d=\"M14 2v6h6\"/><path d=\"M12 18v-6M9 15h6\"/>",
 "p_contratos": "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z\"/><path d=\"M14 2v6h6\"/><path d=\"M9 15l2 2 4-4\"/>",
@@ -447,7 +448,7 @@ document.addEventListener('mousedown', e => { const i = e.target.closest && e.ta
   i.dataset.antes = i.value; i.dataset.ph = i.placeholder; i.placeholder = i.value; i.value = ''; });
 document.addEventListener('focusout', e => { const i = e.target; if(!i.matches || !i.matches('input[list]') || i.dataset.antes===undefined) return;
   if(!i.value) i.value = i.dataset.antes; i.placeholder = i.dataset.ph || ''; delete i.dataset.antes; delete i.dataset.ph; });
-async function q(p){ const r = await p; if(r.error){ toast(/clientes_documento_unico/.test(r.error.message) ? 'Já existe cliente cadastrado com este CPF/CNPJ.' : /processos_numero_unico/.test(r.error.message) ? 'Este processo já está cadastrado.' : /etiquetas_nome_unico|etiquetas_user_id_nome_key/.test(r.error.message) ? 'Já existe uma etiqueta com esse nome.' : /credito_usado/.test(r.error.message) ? 'Para usar só parte do adiantamento do cliente, rode antes a migração 56 no Supabase.' : /prazo_manual/.test(r.error.message) ? 'Para digitar um vencimento diferente do calculado, rode antes a migração 57 no Supabase.' : 'Erro: '+r.error.message); throw r.error; } return r.data; }
+async function q(p){ const r = await p; if(r.error){ toast(/clientes_documento_unico/.test(r.error.message) ? 'Já existe cliente cadastrado com este CPF/CNPJ.' : /processos_numero_unico/.test(r.error.message) ? 'Este processo já está cadastrado.' : /etiquetas_nome_unico|etiquetas_user_id_nome_key/.test(r.error.message) ? 'Já existe uma etiqueta com esse nome.' : /credito_usado/.test(r.error.message) ? 'Para usar só parte do adiantamento do cliente, rode antes a migração 56 no Supabase.' : /demanda_reprimida/.test(r.error.message) ? 'Para marcar Demanda reprimida, rode antes a migração 58 no Supabase.' : /prazo_manual/.test(r.error.message) ? 'Para digitar um vencimento diferente do calculado, rode antes a migração 57 no Supabase.' : 'Erro: '+r.error.message); throw r.error; } return r.data; }
 async function carregar(){
   const [c,cat,cl,pr,so,me,fv,la] = await Promise.all([
     tm('Contas', q(sb.from('contas').select('*').order('nome'))),

@@ -212,6 +212,7 @@ window.novaAssinatura = (pre={}) => {
       }
     }catch(e){ return desfaz('Não consegui ler o PDF: '+(e.message||e)); }
     S.assinaturas=rows.slice().reverse().concat(S.assinaturas||[]);
+    registrarAtos(rows.map(g=>({tipo:'assinatura', ref_id:g.id, processo_id:g.processo_id, cliente_id:g.cliente_id, descricao:g.titulo+' · '+(g.signatario_nome||'')})));
     if(S.view==='p_assinaturas') render();
     assEnviar(rows[0].id);
   };

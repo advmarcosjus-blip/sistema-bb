@@ -13,6 +13,7 @@ window.NAV_PROC = [
   {id:'p_processos', t:'Processos', perm:['processos','ver']},
   {id:'p_agenda', t:'Agenda', perm:['agenda','ver']},
   {id:'p_publicacoes', t:'Publicações', perm:['agenda','ver']},
+  {id:'p_atos', t:'Atos realizados', perm:['admin','x']},
   {id:'p_etiquetas', t:'Etiquetas', perm:['processos','editar']},
   {sep:'Documentos'},
   {id:'p_documentos', t:'Gerar documentos', perm:['documentos','gerar']},
@@ -48,6 +49,7 @@ const AG = {tipo:'', concluidos:false};
 window.carregarProc = async () => {
   const vazio = Promise.resolve([]);
   const atP = window.carregarAtendimentos ? tm('Atendimentos', carregarAtendimentos()).catch(()=>{ S.atendimentos=null; }) : null;
+  const atosP = window.carregarAtos ? tm('Atos realizados', carregarAtos()).catch(()=>{ S.atos=null; }) : null;
   const assP = window.carregarAssinaturas ? tm('Assinaturas', carregarAssinaturas()).catch(()=>{}) : null; // junto com o resto, não depois
   const [a,e,m,c,mb] = await Promise.all([
     pode('processos','ver') ? tm('Andamentos', carregarTodos('andamentos','data',false)) : vazio,
@@ -61,7 +63,7 @@ window.carregarProc = async () => {
   (window._prefsP||Promise.resolve()).then(()=>{ if(ehDono() && lerPref('djen_ultima_busca')!==hoje()) setTimeout(()=>buscarPublicacoes(true).catch(()=>{}), 1500); });
   Object.assign(S,{andamentos:a, eventos:e, modelos:m, contratos:c, membros:mb});
   setTimeout(()=>window.gerarAndamentosPub?.().catch(()=>{}), 800);
-  await assP; await atP;
+  await assP; await atP; await atosP;
 };
 
 window.tituloProc = () => {
